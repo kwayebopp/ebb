@@ -1,7 +1,7 @@
-defmodule Cyclone.SuperDirtTest do
+defmodule Ebb.SuperDirtTest do
   use ExUnit.Case, async: true
   import ExUnit.CaptureLog
-  alias Cyclone.SuperDirt
+  alias Ebb.SuperDirt
 
   @tag :tmp_dir
   test "uses the user's startup.scd when it starts SuperDirt", %{tmp_dir: dir} do
@@ -61,11 +61,11 @@ defmodule Cyclone.SuperDirtTest do
 
     spawn_link(fn ->
       {:ok, {ip, from, packet}} = :gen_udp.recv(sock, 0, 5000)
-      {:message, "/sync", [id]} = Cyclone.OSC.decode(packet)
+      {:message, "/sync", [id]} = Ebb.OSC.decode(packet)
       Process.sleep(delay)
       :gen_udp.send(sock, ip, from, "garbage")
-      :gen_udp.send(sock, ip, from, Cyclone.OSC.message("/synced", [id + 1]))
-      :gen_udp.send(sock, ip, from, Cyclone.OSC.message("/synced", [id]))
+      :gen_udp.send(sock, ip, from, Ebb.OSC.message("/synced", [id + 1]))
+      :gen_udp.send(sock, ip, from, Ebb.OSC.message("/synced", [id]))
       Process.sleep(1000)
     end)
 
@@ -92,7 +92,7 @@ defmodule Cyclone.SuperDirtTest do
     {:ok, dirt_port} = :inet.port(probe)
     :gen_udp.close(probe)
 
-    marker = "cyclone_fake_sclang_#{System.unique_integer([:positive])}"
+    marker = "ebb_fake_sclang_#{System.unique_integer([:positive])}"
     # a child of the fake sclang, standing in for scsynth
     nap = "#{600 + :rand.uniform(9000)}"
     fake = Path.join(dir, marker)

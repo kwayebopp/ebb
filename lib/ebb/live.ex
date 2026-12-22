@@ -1,4 +1,4 @@
-defmodule Cyclone.Live do
+defmodule Ebb.Live do
   @moduledoc """
   The live-coding commands, made for typing in `iex -S mix`.
 
@@ -16,11 +16,11 @@ defmodule Cyclone.Live do
       setbpm 120                           # 120 bpm at 4 beats per cycle
       solo :d1                             # only d1; `solo []` to clear
 
-  `d1` .. `d16` are macros (imported by `use Cyclone`). Any atom works as
+  `d1` .. `d16` are macros (imported by `use Ebb`). Any atom works as
   a slot name with `p/2`: `p :drums, s("bd sd")`.
   """
 
-  alias Cyclone.Clock
+  alias Ebb.Clock
 
   for i <- 1..16 do
     name = :"d#{i}"
@@ -28,7 +28,7 @@ defmodule Cyclone.Live do
     @doc "Slot `#{name}`: `#{name} pattern`, `#{name} do ... end`, or bare `#{name}` for the slot name."
     defmacro unquote(name)(), do: unquote(name)
 
-    defmacro unquote(name)(arg), do: Cyclone.Live.__slot__(unquote(name), arg)
+    defmacro unquote(name)(arg), do: Ebb.Live.__slot__(unquote(name), arg)
   end
 
   @doc false
@@ -39,10 +39,10 @@ defmodule Cyclone.Live do
         expr -> [expr]
       end
 
-    quote do: Cyclone.Live.play(unquote(slot), Cyclone.Pattern.stack(unquote(layers)))
+    quote do: Ebb.Live.play(unquote(slot), Ebb.Pattern.stack(unquote(layers)))
   end
 
-  def __slot__(slot, arg), do: quote(do: Cyclone.Live.play(unquote(slot), unquote(arg)))
+  def __slot__(slot, arg), do: quote(do: Ebb.Live.play(unquote(slot), unquote(arg)))
 
   @doc """
   Plays `pat` in `slot`. On a parse or query error it prints one line to
@@ -54,7 +54,7 @@ defmodule Cyclone.Live do
         :ok
 
       {:error, msg} ->
-        IO.puts(:stderr, "cyclone: #{inspect(slot)} not changed: #{msg}")
+        IO.puts(:stderr, "ebb: #{inspect(slot)} not changed: #{msg}")
         :error
     end
   catch
@@ -82,7 +82,7 @@ defmodule Cyclone.Live do
         :ok
 
       {:error, msg} ->
-        IO.puts(:stderr, "cyclone: once: #{msg}")
+        IO.puts(:stderr, "ebb: once: #{msg}")
         :error
     end
   catch
@@ -100,7 +100,7 @@ defmodule Cyclone.Live do
   defp no_clock do
     IO.puts(
       :stderr,
-      "cyclone: the clock is not running (start it with Cyclone.Clock.start_link/1)"
+      "ebb: the clock is not running (start it with Ebb.Clock.start_link/1)"
     )
 
     {:error, :no_clock}

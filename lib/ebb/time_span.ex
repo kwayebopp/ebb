@@ -1,9 +1,9 @@
-defmodule Cyclone.TimeSpan do
+defmodule Ebb.TimeSpan do
   @moduledoc """
   A span of time `[begin, end)` measured in cycles, with exact fractions.
   """
 
-  alias Cyclone.Fraction, as: F
+  alias Ebb.Fraction, as: F
 
   @enforce_keys [:begin, :end]
   defstruct [:begin, :end]

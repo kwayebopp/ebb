@@ -1,4 +1,4 @@
-defmodule Cyclone.Hap do
+defmodule Ebb.Hap do
   @moduledoc """
   A "happening": a value active over a span of time.
 
@@ -11,7 +11,7 @@ defmodule Cyclone.Hap do
   source that produced the hap.
   """
 
-  alias Cyclone.TimeSpan
+  alias Ebb.TimeSpan
 
   @enforce_keys [:whole, :part, :value]
   defstruct [:whole, :part, :value, context: %{}]
@@ -42,7 +42,7 @@ defmodule Cyclone.Hap do
   def has_onset?(%__MODULE__{whole: nil}), do: false
 
   def has_onset?(%__MODULE__{whole: w, part: p}),
-    do: Cyclone.Fraction.eq?(w.begin, p.begin)
+    do: Ebb.Fraction.eq?(w.begin, p.begin)
 
   def with_span(%__MODULE__{whole: w, part: p} = hap, fun),
     do: %{hap | whole: w && fun.(w), part: fun.(p)}
@@ -59,7 +59,7 @@ defmodule Cyclone.Hap do
 
       cond do
         is_nil(w) -> "~(#{inspect(p)} | #{value})"
-        Cyclone.TimeSpan.equals?(w, p) -> "[#{inspect(w)} | #{value}]"
+        Ebb.TimeSpan.equals?(w, p) -> "[#{inspect(w)} | #{value}]"
         true -> "[#{inspect(w)} | part #{inspect(p)} | #{value}]"
       end
     end

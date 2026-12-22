@@ -1,4 +1,4 @@
-defmodule Cyclone.Mini do
+defmodule Ebb.Mini do
   @moduledoc """
   Mini-notation parser, following Strudel's `krill.pegjs` grammar and
   `mini.mjs` semantics.
@@ -25,8 +25,8 @@ defmodule Cyclone.Mini do
   Words become strings, numbers become integers or floats.
   """
 
-  alias Cyclone.Fraction, as: F
-  alias Cyclone.Pattern, as: P
+  alias Ebb.Fraction, as: F
+  alias Ebb.Pattern, as: P
 
   defmodule ParseError do
     defexception [:message, :position]
@@ -34,7 +34,7 @@ defmodule Cyclone.Mini do
 
   @rand_offset 0.0003
 
-  @doc "Parses mini-notation into a pattern. Raises `Cyclone.Mini.ParseError`."
+  @doc "Parses mini-notation into a pattern. Raises `Ebb.Mini.ParseError`."
   @spec parse!(String.t()) :: P.t()
   def parse!(code) when is_binary(code) do
     code |> ast!() |> compile() |> Map.fetch!(:pat)

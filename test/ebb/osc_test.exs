@@ -1,6 +1,6 @@
-defmodule Cyclone.OSCTest do
+defmodule Ebb.OSCTest do
   use ExUnit.Case, async: true
-  alias Cyclone.OSC
+  alias Ebb.OSC
 
   test "encodes a message with padded strings and big-endian numbers" do
     assert OSC.message("/a", ["s", 1, 0.5]) ==

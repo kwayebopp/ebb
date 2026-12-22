@@ -1,4 +1,4 @@
-defmodule Cyclone.OSC do
+defmodule Ebb.OSC do
   @moduledoc """
   Minimal OSC 1.0 encoding and decoding: messages and bundles with
   int32 (`i`), float32 (`f`), string (`s`) and blob (`b`) arguments.
@@ -57,7 +57,7 @@ defmodule Cyclone.OSC do
   defp encode_arg(true), do: {"T", <<>>}
   defp encode_arg(false), do: {"F", <<>>}
   defp encode_arg(nil), do: {"N", <<>>}
-  defp encode_arg(%Cyclone.Fraction{} = f), do: encode_arg(Cyclone.Fraction.to_float(f))
+  defp encode_arg(%Ebb.Fraction{} = f), do: encode_arg(Ebb.Fraction.to_float(f))
   defp encode_arg(a) when is_atom(a), do: encode_arg(Atom.to_string(a))
   defp encode_arg(s) when is_binary(s), do: {"s", pad_string(s)}
 

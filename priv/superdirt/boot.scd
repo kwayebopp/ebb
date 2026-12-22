@@ -1,8 +1,8 @@
-// Boots scsynth and SuperDirt for Cyclone. Used only when your own
+// Boots scsynth and SuperDirt for Ebb. Used only when your own
 // startup.scd does not start SuperDirt. The port comes from the
-// CYCLONE_DIRT_PORT environment variable (default 57120).
+// EBB_DIRT_PORT environment variable (default 57120).
 (
-var port = "CYCLONE_DIRT_PORT".getenv !? (_.asInteger) ? 57120;
+var port = "EBB_DIRT_PORT".getenv !? (_.asInteger) ? 57120;
 s.options.numBuffers = 1024 * 256;
 s.options.memSize = 8192 * 32;
 s.options.numWireBufs = 128;

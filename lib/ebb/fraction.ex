@@ -1,4 +1,4 @@
-defmodule Cyclone.Fraction do
+defmodule Ebb.Fraction do
   @moduledoc """
   Exact rational numbers, used for pattern time.
 

@@ -1,4 +1,4 @@
-defmodule Cyclone.Controls do
+defmodule Ebb.Controls do
   @moduledoc """
   Control functions build patterns of control maps, the values sent to
   SuperDirt.
@@ -13,7 +13,7 @@ defmodule Cyclone.Controls do
   `a4` is -3, `cs5`/`c#5` is 1, `eb5` is 3.
   """
 
-  alias Cyclone.Pattern
+  alias Ebb.Pattern
 
   @numeric ~w(n note gain pan speed shape vowel cutoff resonance hcutoff hresonance
     bandf bandq room size dry orbit legato sustain attack release hold crush coarse
@@ -90,7 +90,7 @@ defmodule Cyclone.Controls do
   @doc """
   Converts a note name to semitones relative to c5. Numbers pass through.
 
-      iex> Cyclone.Controls.note_value("a4")
+      iex> Ebb.Controls.note_value("a4")
       -3
   """
   def note_value(v) when is_number(v), do: v

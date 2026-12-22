@@ -1,9 +1,9 @@
 #!/bin/sh
-# Runs sclang for Cyclone and guarantees cleanup.
+# Runs sclang for Ebb and guarantees cleanup.
 #
 # Usage: run.sh <sclang> [sclang args...]
 #
-# Cyclone holds this script's stdin open. When stdin closes, because the
+# Ebb holds this script's stdin open. When stdin closes, because the
 # Erlang VM stopped, crashed or was killed, this script kills sclang and
 # everything it started (scsynth), so no audio server is left holding
 # port 57120.
@@ -11,7 +11,7 @@
 SCLANG="$1"
 shift
 
-# Keep sclang alive if Cyclone's end of the output pipe goes away first;
+# Keep sclang alive if Ebb's end of the output pipe goes away first;
 # without this SIGPIPE could kill sclang and orphan scsynth.
 trap '' PIPE
 

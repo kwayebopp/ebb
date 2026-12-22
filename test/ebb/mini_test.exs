@@ -1,6 +1,6 @@
-defmodule Cyclone.MiniTest do
+defmodule Ebb.MiniTest do
   use ExUnit.Case, async: true
-  alias Cyclone.{Mini, Pattern}
+  alias Ebb.{Mini, Pattern}
 
   defp values(code, b \\ 0, e \\ 1) do
     code
@@ -34,8 +34,8 @@ defmodule Cyclone.MiniTest do
   end
 
   test "^ marks the step source" do
-    assert Mini.parse!("a [^b c]").steps == Cyclone.Fraction.new(4)
-    assert Mini.parse!("a [b c]").steps == Cyclone.Fraction.new(2)
+    assert Mini.parse!("a [^b c]").steps == Ebb.Fraction.new(4)
+    assert Mini.parse!("a [b c]").steps == Ebb.Fraction.new(2)
   end
 
   test "parse errors carry a position" do

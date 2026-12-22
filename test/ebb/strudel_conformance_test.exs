@@ -1,4 +1,4 @@
-defmodule Cyclone.StrudelConformanceTest do
+defmodule Ebb.StrudelConformanceTest do
   @moduledoc """
   Replays the cases in test/fixtures/strudel_cases.json and compares the
   haps with those real Strudel produced (test/fixtures/strudel_expected.json,
@@ -6,7 +6,7 @@ defmodule Cyclone.StrudelConformanceTest do
   """
   use ExUnit.Case, async: true
 
-  alias Cyclone.{Hap, Pattern}
+  alias Ebb.{Hap, Pattern}
 
   @expected "test/fixtures/strudel_expected.json" |> File.read!() |> JSON.decode!()
 
@@ -17,9 +17,9 @@ defmodule Cyclone.StrudelConformanceTest do
     test "##{i} #{name}", %{case: c} do
       pat =
         if c["mini"] do
-          Cyclone.Mini.parse!(c["mini"])
+          Ebb.Mini.parse!(c["mini"])
         else
-          {pat, _} = Code.eval_string("use Cyclone\n" <> c["ex"])
+          {pat, _} = Code.eval_string("use Ebb\n" <> c["ex"])
           pat
         end
 
@@ -41,12 +41,12 @@ defmodule Cyclone.StrudelConformanceTest do
   defp from_json([w, [pb, pe], v]),
     do: {w && span(parse(hd(w)), parse(List.last(w))), span(parse(pb), parse(pe)), value(v)}
 
-  defp span(b, e), do: "#{inspect(Cyclone.Fraction.new(b))} → #{inspect(Cyclone.Fraction.new(e))}"
+  defp span(b, e), do: "#{inspect(Ebb.Fraction.new(b))} → #{inspect(Ebb.Fraction.new(e))}"
 
   defp parse(s) do
     case String.split(s, "/") do
       [n] -> String.to_integer(n)
-      [n, d] -> Cyclone.Fraction.new(String.to_integer(n), String.to_integer(d))
+      [n, d] -> Ebb.Fraction.new(String.to_integer(n), String.to_integer(d))
     end
   end
 

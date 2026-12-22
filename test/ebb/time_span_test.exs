@@ -1,7 +1,7 @@
-defmodule Cyclone.TimeSpanTest do
+defmodule Ebb.TimeSpanTest do
   use ExUnit.Case, async: true
-  alias Cyclone.Fraction, as: F
-  alias Cyclone.TimeSpan, as: T
+  alias Ebb.Fraction, as: F
+  alias Ebb.TimeSpan, as: T
 
   test "span_cycles splits at cycle boundaries" do
     assert T.span_cycles(T.new(F.new(1, 2), F.new(5, 2))) == [

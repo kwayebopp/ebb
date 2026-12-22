@@ -1,4 +1,4 @@
-defmodule Cyclone.Clock do
+defmodule Ebb.Clock do
   @moduledoc """
   The scheduler. A GenServer that ticks every `tick` seconds, queries the
   playing patterns for the haps that start in the next stretch of cycles,
@@ -8,9 +8,9 @@ defmodule Cyclone.Clock do
   Timestamps are the hap's onset in wall-clock time plus `latency`, so
   SuperDirt plays them on time despite jitter in the ticks.
 
-  Options for `start_link/1` (defaults come from the `:cyclone` app env):
+  Options for `start_link/1` (defaults come from the `:ebb` app env):
 
-    * `:name` - registered name, default `Cyclone.Clock`
+    * `:name` - registered name, default `Ebb.Clock`
     * `:cps` - cycles per second, default 0.5
     * `:host`, `:port` - OSC target, default `"127.0.0.1"` and 57120
     * `:latency` - seconds added to every timestamp, default 0.2
@@ -20,8 +20,8 @@ defmodule Cyclone.Clock do
   use GenServer
   require Logger
 
-  alias Cyclone.Fraction, as: F
-  alias Cyclone.{Hap, OSC, Pattern, State, TimeSpan}
+  alias Ebb.Fraction, as: F
+  alias Ebb.{Hap, OSC, Pattern, State, TimeSpan}
 
   # ---------------------------------------------------------------------
   # API
@@ -73,7 +73,7 @@ defmodule Cyclone.Clock do
 
   @impl true
   def init(opts) do
-    env = Application.get_all_env(:cyclone)
+    env = Application.get_all_env(:ebb)
     get = fn key, default -> Keyword.get(opts, key, Keyword.get(env, key, default)) end
 
     host = get.(:host, "127.0.0.1")
@@ -167,7 +167,7 @@ defmodule Cyclone.Clock do
     slots
   rescue
     e ->
-      Logger.error("cyclone: #{inspect(slot)} stopped: #{Exception.message(e)}")
+      Logger.error("ebb: #{inspect(slot)} stopped: #{Exception.message(e)}")
       Map.delete(slots, slot)
   end
 
@@ -184,7 +184,7 @@ defmodule Cyclone.Clock do
 
   @doc false
   def dirt_args(value, cps, cycle, delta) do
-    params = Cyclone.Controls.sound_value(value)
+    params = Ebb.Controls.sound_value(value)
 
     base = [{"cps", cps}, {"cycle", cycle / 1}, {"delta", delta / 1}]
 

@@ -1,7 +1,7 @@
-defmodule Cyclone.Pattern do
+defmodule Ebb.Pattern do
   @moduledoc """
-  Patterns: functions from a query `Cyclone.State` (a time span plus
-  controls) to the list of `Cyclone.Hap`s active in that span.
+  Patterns: functions from a query `Ebb.State` (a time span plus
+  controls) to the list of `Ebb.Hap`s active in that span.
 
   The design follows Strudel's `packages/pattern`. Every function takes the
   pattern first, so transformations chain with `|>`:
@@ -20,13 +20,13 @@ defmodule Cyclone.Pattern do
     * a `{name, arg}` or `{name, [args]}` tuple: `{:fast, 2}`
     * a keyword list, applied left to right: `[fast: 2, add: 12]`
 
-  Names are looked up in `Cyclone.Pattern` and then `Cyclone.Controls`.
+  Names are looked up in `Ebb.Pattern` and then `Ebb.Controls`.
   """
 
   import Kernel, except: [struct: 2]
 
-  alias Cyclone.Fraction, as: F
-  alias Cyclone.{Hap, State, TimeSpan}
+  alias Ebb.Fraction, as: F
+  alias Ebb.{Hap, State, TimeSpan}
 
   defstruct [:query, steps: nil, pure: nil]
 
@@ -72,7 +72,7 @@ defmodule Cyclone.Pattern do
   """
   @spec reify(patternable()) :: t()
   def reify(%__MODULE__{} = p), do: p
-  def reify(s) when is_binary(s), do: Cyclone.Mini.parse!(s)
+  def reify(s) when is_binary(s), do: Ebb.Mini.parse!(s)
   def reify(l) when is_list(l), do: fastcat(l)
   def reify(v), do: pure(v)
 
@@ -401,7 +401,7 @@ defmodule Cyclone.Pattern do
 
   defp call(name, pat, args) do
     arity = length(args) + 1
-    mod = Enum.find([__MODULE__, Cyclone.Controls], &function_exported?(&1, name, arity))
+    mod = Enum.find([__MODULE__, Ebb.Controls], &function_exported?(&1, name, arity))
     mod || raise ArgumentError, "unknown pattern function #{name}/#{arity}"
     apply(mod, name, [pat | args])
   end
@@ -1118,7 +1118,7 @@ defmodule Cyclone.Pattern do
   defimpl Inspect do
     def inspect(pat, _opts) do
       try do
-        haps = pat |> Cyclone.Pattern.first_cycle() |> Enum.filter(&Cyclone.Hap.has_onset?/1)
+        haps = pat |> Ebb.Pattern.first_cycle() |> Enum.filter(&Ebb.Hap.has_onset?/1)
 
         shown =
           haps

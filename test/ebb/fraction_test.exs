@@ -1,6 +1,6 @@
-defmodule Cyclone.FractionTest do
+defmodule Ebb.FractionTest do
   use ExUnit.Case, async: true
-  alias Cyclone.Fraction, as: F
+  alias Ebb.Fraction, as: F
 
   test "normalises sign and common factors" do
     assert F.new(2, 4) == F.new(1, 2)

@@ -1,7 +1,7 @@
-# Cyclone (Elixir)
+# Ebb
 
 TidalCycles-style live coding for Elixir. You write rhythmic patterns, mostly in
-mini-notation, in `iex`. Cyclone schedules them on its own clock and sends them
+mini-notation, in `iex`. Ebb schedules them on its own clock and sends them
 to [SuperDirt](https://github.com/musikinformatik/SuperDirt) as timestamped OSC
 messages.
 
@@ -14,8 +14,8 @@ Python, and no external OSC or parser library.
 
 1. Install [SuperCollider](https://supercollider.github.io) and the SuperDirt
    quark (`Quarks.install("SuperDirt")` in SuperCollider, once).
-2. Run `iex -S mix` in this folder. Cyclone boots SuperCollider and SuperDirt
-   for you (see below), `.iex.exs` runs `use Cyclone`, and the prompt appears
+2. Run `iex -S mix` in this folder. Ebb boots SuperCollider and SuperDirt
+   for you (see below), `.iex.exs` runs `use Ebb`, and the prompt appears
    once SuperDirt is ready.
 
 ```elixir
@@ -28,7 +28,7 @@ hush()
 
 ## Live-coding API
 
-Everything comes from `use Cyclone`.
+Everything comes from `use Ebb`.
 
 | You type | It does |
 |---|---|
@@ -58,7 +58,7 @@ the old pattern keeps playing, so a typo mid-set doesn't cause silence. Parse
 errors show the column and mark the spot with `‸`:
 
 ```
-cyclone: :d2 not changed: mini: expected ")" but the pattern ended at column 7: bd(3,8‸
+ebb: :d2 not changed: mini: expected ")" but the pattern ended at column 7: bd(3,8‸
 ``` If a pattern raises
 while it plays, its slot is dropped and the error is logged.
 
@@ -103,7 +103,7 @@ while it plays, its slot is dropped and the error is logged.
 | `^a b` | marks this sequence as the step-count source |
 
 There is one deliberate difference from Strudel. Strudel reads `0..3` as one
-word, because `.` can be part of a word there. Cyclone treats `..` as a range
+word, because `.` can be part of a word there. Ebb treats `..` as a range
 anywhere.
 
 ## SuperCollider and SuperDirt
@@ -111,22 +111,22 @@ anywhere.
 With the default `superdirt: :auto`, starting the app runs `sclang` and waits
 until SuperDirt is listening and scsynth has finished loading the samples.
 SuperDirt says it is listening before the samples are in memory (unless
-`startup.scd` calls `s.sync`), so Cyclone also sends scsynth `/sync` and waits
+`startup.scd` calls `s.sync`), so Ebb also sends scsynth `/sync` and waits
 for `/synced`. Quitting stops sclang and scsynth again.
 
 - **Your `startup.scd` is respected.** sclang always runs it. If it mentions
-  SuperDirt, Cyclone assumes it starts SuperDirt (with your audio device and
-  samples) and only waits. Otherwise Cyclone runs `priv/superdirt/boot.scd`, a
+  SuperDirt, Ebb assumes it starts SuperDirt (with your audio device and
+  samples) and only waits. Otherwise Ebb runs `priv/superdirt/boot.scd`, a
   default setup. Set `superdirt_script:` to use your own file instead.
 - **An existing SuperDirt is reused.** If something already listens on UDP
-  57120, for example SuperDirt you started in the SuperCollider IDE, Cyclone
+  57120, for example SuperDirt you started in the SuperCollider IDE, Ebb
   boots nothing and sends there.
 - **No leftovers.** sclang runs under `priv/superdirt/run.sh`, which kills
   sclang and scsynth as soon as the Erlang VM goes away, however it exits:
   `System.stop()`, Ctrl+C twice, a crash or `kill -9`.
 - **sclang warnings show up in iex.** Missing samples, "late" messages and
-  errors appear as log warnings. `Cyclone.SuperDirt.log(50)` shows the last
-  lines sclang printed, and `Cyclone.SuperDirt.status()` returns `:ready`,
+  errors appear as log warnings. `Ebb.SuperDirt.log(50)` shows the last
+  lines sclang printed, and `Ebb.SuperDirt.status()` returns `:ready`,
   `:booting`, `:loading` or `:not_managed`.
 
 | Config (`config/config.exs`) | Default | |
@@ -140,7 +140,7 @@ Booting takes about 15 to 30 seconds, mostly loading samples.
 
 ## Pattern library
 
-All of these live in `Cyclone.Pattern`. They take the pattern first, so they
+All of these live in `Ebb.Pattern`. They take the pattern first, so they
 chain with `|>`. Most arguments accept patterns.
 
 - **Constructors:** `pure`, `silence`, `gap`, `fastcat`/`seq`/`sequence`,
@@ -164,7 +164,7 @@ chain with `|>`. Most arguments accept patterns.
 - **Querying:** `query_arc(pat, 0, 1)`, `first_cycle(pat)`. In iex, `inspect`
   shows the first cycle's onsets.
 
-`Cyclone.Controls` has `s`/`sound`, `n`, `note`, `gain`, `pan`, `speed`,
+`Ebb.Controls` has `s`/`sound`, `n`, `note`, `gain`, `pan`, `speed`,
 `cutoff`/`lpf`, `resonance`, `hcutoff`/`hpf`, `room`, `size`, `orbit`, `legato`,
 `shape`, `crush`, `delay`, and many more SuperDirt parameters. For anything
 else, use `control(:name, pat)`. Note names follow Tidal: `c5` (or `c`) is 0,
@@ -172,26 +172,26 @@ else, use `control(:name, pat)`. Note names follow Tidal: `c5` (or `c`) is 0,
 
 ## Design
 
-- `Cyclone.Fraction` holds exact rational time (it is normalised, so `==`
-  works). `Cyclone.TimeSpan` and `Cyclone.Hap` (whole, part, value, context)
+- `Ebb.Fraction` holds exact rational time (it is normalised, so `==`
+  works). `Ebb.TimeSpan` and `Ebb.Hap` (whole, part, value, context)
   build on it. A hap's context records its mini-notation source locations.
-- `Cyclone.Pattern` is a query function from `Cyclone.State` (a span plus a
+- `Ebb.Pattern` is a query function from `Ebb.State` (a span plus a
   controls map) to haps. It also has an optional `steps` count, as Strudel's
   `_steps` does. `patternify/4` plays the role of Strudel's `register`: it
   patterns the arguments, inner-joins them by default, can keep the step count,
   and skips the join when every argument is a plain value.
-- `Cyclone.Mini` is a hand-written tokenizer and recursive-descent parser for
+- `Ebb.Mini` is a hand-written tokenizer and recursive-descent parser for
   the `krill.pegjs` grammar. Its compiler mirrors `mini.mjs`, including the
   random seeds for `?` and `|`, so results match Strudel's.
-- `Cyclone.Clock` is a GenServer that ticks every 50 ms and corrects its own
+- `Ebb.Clock` is a GenServer that ticks every 50 ms and corrects its own
   drift. On each tick it queries one tick ahead and sends each onset as an OSC
   bundle timestamped at onset time plus `latency` (0.2 s by default).
   Changing the cps re-anchors the cycle-to-time mapping, so the tempo changes
   without a jump.
-- `Cyclone.OSC` is a native OSC 1.0 encoder and decoder.
+- `Ebb.OSC` is a native OSC 1.0 encoder and decoder.
 
 Configure it in `config/config.exs` (`host`, `port`, `cps`, `latency`, `tick`),
-or start your own clock with `Cyclone.Clock.start_link(port: 57121, name: MyClock)`.
+or start your own clock with `Ebb.Clock.start_link(port: 57121, name: MyClock)`.
 
 ## Testing
 
@@ -199,7 +199,7 @@ or start your own clock with `Cyclone.Clock.start_link(port: 57121, name: MyCloc
 mix test
 ```
 
-- `test/cyclone/strudel_conformance_test.exs` replays about 100 cases from
+- `test/ebb/strudel_conformance_test.exs` replays about 100 cases from
   `test/fixtures/strudel_cases.json` (mini-notation, combinators, joins,
   randomness). It compares the haps with `strudel_expected.json`, which was
   generated by running real Strudel (`@strudel/core` and `@strudel/mini` 1.3.0).
@@ -224,6 +224,6 @@ functions (`take`, `drop`, `stepJoin`), `chunk`, `arp`, scales, and MIDI output.
 
 ## License
 
-AGPL-3.0-or-later, the same as Strudel and the Ruby Cyclone. The pattern
+AGPL-3.0-or-later, the same as Strudel and the Ruby port. The pattern
 semantics and the mini-notation grammar are adapted from Strudel and
 TidalCycles.

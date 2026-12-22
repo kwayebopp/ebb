@@ -1,8 +1,8 @@
 import Config
 
 # OSC target (SuperDirt), tempo and scheduling. All can also be passed to
-# Cyclone.Clock.start_link/1.
-config :cyclone,
+# Ebb.Clock.start_link/1.
+config :ebb,
   host: "127.0.0.1",
   port: 57120,
   cps: 0.5,

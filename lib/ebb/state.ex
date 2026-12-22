@@ -1,10 +1,10 @@
-defmodule Cyclone.State do
+defmodule Ebb.State do
   @moduledoc """
   What a pattern is queried with: a time span plus a map of controls
   (for example `:rand_seed`) that patterns can read.
   """
 
-  alias Cyclone.TimeSpan
+  alias Ebb.TimeSpan
 
   @enforce_keys [:span]
   defstruct [:span, controls: %{}]

@@ -1,4 +1,4 @@
-defmodule Cyclone.Sigils do
+defmodule Ebb.Sigils do
   @moduledoc """
   `~m` parses mini-notation. Without interpolation the string is checked
   when the code is compiled, so typos fail before anything changes.
@@ -12,12 +12,12 @@ defmodule Cyclone.Sigils do
   """
 
   defmacro sigil_m({:<<>>, _meta, [str]}, mods) when is_binary(str) do
-    Cyclone.Mini.ast!(str)
-    wrap(quote(do: Cyclone.Mini.parse!(unquote(str))), mods)
+    Ebb.Mini.ast!(str)
+    wrap(quote(do: Ebb.Mini.parse!(unquote(str))), mods)
   end
 
   defmacro sigil_m({:<<>>, _meta, _parts} = interpolated, mods) do
-    wrap(quote(do: Cyclone.Mini.parse!(unquote(interpolated))), mods)
+    wrap(quote(do: Ebb.Mini.parse!(unquote(interpolated))), mods)
   end
 
   defp wrap(ast, []), do: ast
@@ -25,10 +25,10 @@ defmodule Cyclone.Sigils do
   defp wrap(ast, mods) do
     control = List.to_atom(mods)
 
-    unless function_exported?(Cyclone.Controls, control, 1) do
+    unless function_exported?(Ebb.Controls, control, 1) do
       raise ArgumentError, "~m: unknown control #{inspect(control)}"
     end
 
-    quote do: Cyclone.Controls.unquote(control)(unquote(ast))
+    quote do: Ebb.Controls.unquote(control)(unquote(ast))
   end
 end

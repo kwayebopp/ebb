@@ -1,7 +1,7 @@
-defmodule Cyclone.ControlsTest do
+defmodule Ebb.ControlsTest do
   use ExUnit.Case, async: true
-  use Cyclone
-  doctest Cyclone.Controls
+  use Ebb
+  doctest Ebb.Controls
 
   defp values(pat), do: pat |> first_cycle() |> Enum.map(& &1.value)
 

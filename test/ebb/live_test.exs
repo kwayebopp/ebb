@@ -1,7 +1,7 @@
-defmodule Cyclone.LiveTest do
+defmodule Ebb.LiveTest do
   # Uses the globally named clock, so not async.
   use ExUnit.Case
-  use Cyclone
+  use Ebb
 
   setup do
     {:ok, listener} = :gen_udp.open(0, [:binary, active: false])
@@ -62,7 +62,7 @@ defmodule Cyclone.LiveTest do
       end)
 
     assert err ==
-             ~s|cyclone: :d1 not changed: mini: expected ")" but the pattern ended at column 7: bd(3,8‸\n|
+             ~s|ebb: :d1 not changed: mini: expected ")" but the pattern ended at column 7: bd(3,8‸\n|
 
     assert Clock.slots().d1 |> first_cycle() |> hd() |> Map.get(:value) == "bd"
   end
@@ -111,10 +111,10 @@ defmodule Cyclone.LiveTest do
   end
 
   test "~m sigil checks syntax at compile time" do
-    assert_raise Cyclone.Mini.ParseError, fn -> Code.eval_string(~S|use Cyclone; ~m"a [b"|) end
+    assert_raise Ebb.Mini.ParseError, fn -> Code.eval_string(~S|use Ebb; ~m"a [b"|) end
 
     assert_raise ArgumentError, ~r/unknown control/, fn ->
-      Code.eval_string(~S|use Cyclone; ~m"a"nope|)
+      Code.eval_string(~S|use Ebb; ~m"a"nope|)
     end
 
     assert ~m"0 2"note |> first_cycle() |> Enum.map(& &1.value) == [%{note: 0}, %{note: 2}]

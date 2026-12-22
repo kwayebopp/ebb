@@ -1,6 +1,6 @@
-defmodule Cyclone.PatternTest do
+defmodule Ebb.PatternTest do
   use ExUnit.Case, async: true
-  use Cyclone
+  use Ebb
 
   # {whole, value} for haps whose whole equals their part, else {whole, part, value}
   defp haps(pat, b \\ 0, e \\ 1) do

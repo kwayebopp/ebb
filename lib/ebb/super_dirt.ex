@@ -1,6 +1,6 @@
-defmodule Cyclone.SuperDirt do
+defmodule Ebb.SuperDirt do
   @moduledoc """
-  Boots SuperCollider and SuperDirt with Cyclone, and stops them when the VM
+  Boots SuperCollider and SuperDirt with Ebb, and stops them when the VM
   stops.
 
   When the app starts, this process runs `sclang` and waits until SuperDirt
@@ -10,22 +10,22 @@ defmodule Cyclone.SuperDirt do
   found.
 
   Your own `startup.scd` runs first, as it always does in `sclang`. If it
-  mentions SuperDirt, Cyclone assumes it starts SuperDirt (with your audio
-  device and samples) and only waits for it. Otherwise Cyclone runs
+  mentions SuperDirt, Ebb assumes it starts SuperDirt (with your audio
+  device and samples) and only waits for it. Otherwise Ebb runs
   `priv/superdirt/boot.scd`, a default setup.
 
   `sclang` runs under `priv/superdirt/run.sh`, which kills sclang and scsynth
   as soon as the VM goes away, however it exits: `System.stop/0`, Ctrl+C
   twice in `iex`, a crash or `kill -9`.
 
-  Config (`:cyclone` app env):
+  Config (`:ebb` app env):
 
     * `:superdirt` - `:auto` (default) boots as above, `false` never boots
     * `:sclang` - path to `sclang`; default: `sclang` on the `PATH`, else
       the macOS app bundle
     * `:superdirt_script` - a `.scd` file to run instead of the default choice
     * `:superdirt_timeout` - seconds to wait for SuperDirt, default 60
-    * `:port` - the SuperDirt port, shared with `Cyclone.Clock`
+    * `:port` - the SuperDirt port, shared with `Ebb.Clock`
   """
 
   use GenServer, restart: :temporary
@@ -42,7 +42,7 @@ defmodule Cyclone.SuperDirt do
 
   @doc """
   `:ready`, `:booting`, `:loading` (SuperDirt listens, scsynth still loads
-  samples), or `:not_managed` when Cyclone did not start SuperDirt.
+  samples), or `:not_managed` when Ebb did not start SuperDirt.
   """
   def status do
     if Process.whereis(__MODULE__), do: GenServer.call(__MODULE__, :status), else: :not_managed
@@ -57,7 +57,7 @@ defmodule Cyclone.SuperDirt do
 
   @impl true
   def init(opts) do
-    env = Application.get_all_env(:cyclone)
+    env = Application.get_all_env(:ebb)
     get = fn key, default -> Keyword.get(opts, key, Keyword.get(env, key, default)) end
     port = get.(:port, 57120)
 
@@ -68,12 +68,12 @@ defmodule Cyclone.SuperDirt do
       boot(sclang, script_args(get.(:superdirt_script, nil)), port, get.(:superdirt_timeout, 60))
     else
       :in_use ->
-        Logger.info("cyclone: something already listens on UDP #{port}; using it as SuperDirt")
+        Logger.info("ebb: something already listens on UDP #{port}; using it as SuperDirt")
         :ignore
 
       {:error, :no_sclang} ->
         Logger.warning(
-          "cyclone: sclang not found; start SuperDirt yourself or set config :cyclone, :sclang"
+          "ebb: sclang not found; start SuperDirt yourself or set config :ebb, :sclang"
         )
 
         :ignore
@@ -84,16 +84,16 @@ defmodule Cyclone.SuperDirt do
   end
 
   defp boot(sclang, args, port, timeout) do
-    Logger.info("cyclone: booting SuperDirt with #{sclang} …")
+    Logger.info("ebb: booting SuperDirt with #{sclang} …")
     started = System.monotonic_time(:millisecond)
 
     os_port =
-      Port.open({:spawn_executable, Path.join(:code.priv_dir(:cyclone), "superdirt/run.sh")}, [
+      Port.open({:spawn_executable, Path.join(:code.priv_dir(:ebb), "superdirt/run.sh")}, [
         :binary,
         :exit_status,
         {:line, 4096},
         args: [sclang, "-D" | args],
-        env: [{~c"CYCLONE_DIRT_PORT", to_charlist(port)}]
+        env: [{~c"EBB_DIRT_PORT", to_charlist(port)}]
       ])
 
     st = %{port: os_port, status: :booting, lines: [], expected_port: port, server: nil}
@@ -102,19 +102,19 @@ defmodule Cyclone.SuperDirt do
     case await_ready(st, deadline) do
       {:ok, st} ->
         secs = Float.round((System.monotonic_time(:millisecond) - started) / 1000, 1)
-        Logger.info("cyclone: SuperDirt ready (#{secs} s)")
+        Logger.info("ebb: SuperDirt ready (#{secs} s)")
         {:ok, st}
 
       {:timeout, st} ->
         Logger.warning(
-          "cyclone: SuperDirt not ready after #{timeout} s; still waiting in the background (see Cyclone.SuperDirt.log/1)"
+          "ebb: SuperDirt not ready after #{timeout} s; still waiting in the background (see Ebb.SuperDirt.log/1)"
         )
 
         {:ok, st}
 
       {:exited, status, st} ->
         Logger.error(
-          "cyclone: sclang exited (status #{status}) before SuperDirt was ready:\n" <>
+          "ebb: sclang exited (status #{status}) before SuperDirt was ready:\n" <>
             tail(st, 20)
         )
 
@@ -149,7 +149,7 @@ defmodule Cyclone.SuperDirt do
       [_, p] ->
         if String.to_integer(p) != st.expected_port do
           Logger.warning(
-            "cyclone: SuperDirt listens on #{p}, but Cyclone sends to #{st.expected_port} (set config :cyclone, :port)"
+            "ebb: SuperDirt listens on #{p}, but Ebb sends to #{st.expected_port} (set config :ebb, :port)"
           )
         end
 
@@ -178,7 +178,7 @@ defmodule Cyclone.SuperDirt do
     case take_line(st, data) do
       %{status: :loading} = st ->
         st = finish_loading(st, System.monotonic_time(:millisecond) + 60_000)
-        Logger.info("cyclone: SuperDirt ready")
+        Logger.info("ebb: SuperDirt ready")
         {:noreply, st}
 
       st ->
@@ -187,7 +187,7 @@ defmodule Cyclone.SuperDirt do
   end
 
   def handle_info({port, {:exit_status, status}}, %{port: port} = st) do
-    Logger.error("cyclone: SuperDirt (sclang) exited with status #{status}:\n" <> tail(st, 10))
+    Logger.error("ebb: SuperDirt (sclang) exited with status #{status}:\n" <> tail(st, 10))
     {:stop, :normal, st}
   end
 
@@ -207,7 +207,7 @@ defmodule Cyclone.SuperDirt do
   # samples (unless startup.scd calls s.sync). scsynth runs async commands in
   # order, so its /synced reply to our /sync means the samples are loaded.
   defp finish_loading(%{server: nil} = st, _deadline) do
-    Logger.warning("cyclone: could not see scsynth's address; samples may still be loading")
+    Logger.warning("ebb: could not see scsynth's address; samples may still be loading")
     %{st | status: :ready}
   end
 
@@ -218,7 +218,7 @@ defmodule Cyclone.SuperDirt do
 
       {:error, reason} ->
         Logger.warning(
-          "cyclone: scsynth did not confirm sample loading (#{inspect(reason)}); continuing"
+          "ebb: scsynth did not confirm sample loading (#{inspect(reason)}); continuing"
         )
     end
 
@@ -252,7 +252,7 @@ defmodule Cyclone.SuperDirt do
     if left <= 0 do
       {:error, :timeout}
     else
-      :ok = :gen_udp.send(sock, addr, port, Cyclone.OSC.message("/sync", [id]))
+      :ok = :gen_udp.send(sock, addr, port, Ebb.OSC.message("/sync", [id]))
       recv_synced(sock, addr, port, id, deadline, System.monotonic_time(:millisecond) + 2000)
     end
   end
@@ -276,7 +276,7 @@ defmodule Cyclone.SuperDirt do
   end
 
   defp safe_decode(packet) do
-    Cyclone.OSC.decode(packet)
+    Ebb.OSC.decode(packet)
   rescue
     _ -> :invalid
   end
@@ -316,7 +316,7 @@ defmodule Cyclone.SuperDirt do
   def script_args(nil, startup) do
     if startup && File.exists?(startup) && File.read!(startup) =~ "SuperDirt",
       do: [],
-      else: [Path.join(:code.priv_dir(:cyclone), "superdirt/boot.scd")]
+      else: [Path.join(:code.priv_dir(:ebb), "superdirt/boot.scd")]
   end
 
   def script_args(script, _startup), do: [Path.expand(script)]
