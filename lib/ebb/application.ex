@@ -15,9 +15,12 @@ defmodule Ebb.Application do
   def start(_type, _args) do
     children =
       if Application.get_env(:ebb, :start_clock, true),
-        do: [Ebb.SuperDirt, Ebb.Clock],
+        do: [Ebb.SuperDirt, Ebb.Slots, Ebb.Clock],
         else: []
 
-    Supervisor.start_link(children, strategy: :one_for_one, name: Ebb.Supervisor)
+    # rest_for_one: if the store dies the clock restarts with it, and if the
+    # clock dies alone it restarts and reads its slots back from the store.
+    # SuperDirt is :temporary, so it never takes the others down.
+    Supervisor.start_link(children, strategy: :rest_for_one, name: Ebb.Supervisor)
   end
 end

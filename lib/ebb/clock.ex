@@ -23,12 +23,24 @@ defmodule Ebb.Clock do
     * `:host`, `:port` - OSC target, default `"127.0.0.1"` and 57120
     * `:latency` - seconds added to every timestamp, default 0.2
     * `:tick` - seconds between ticks, default 0.05
+    * `:query_timeout` - seconds a slot may take to compute one tick,
+      default 0.04; a slower slot is treated as failing
+    * `:query_max_heap` - words of memory a slot's query may use, default
+      25_000_000 (about 200 MB); a bigger one is killed and treated as failing
+    * `:store` - name of the `Ebb.Slots` process that keeps the slots
+      across a clock restart, default `Ebb.Slots`; `false` for none
 
   Each slot remembers the patterns it played before (up to 8). If a
   pattern raises while playing, say on a later cycle, the clock logs the
   error and goes back to that slot's previous pattern, for the same span,
   so only the broken slot changes and it keeps sounding. With no earlier
   pattern left, the slot stops.
+
+  Each tick queries every slot in its own short-lived process, all in
+  parallel, with a time and memory limit. A pattern that hangs or explodes
+  (`"bd*100000000"`, an endless loop in a custom function) only costs its
+  own slot: it is killed and handled like any other failure, and the other
+  slots keep their timing. Pattern code never runs in the clock process.
   """
 
   use GenServer
@@ -54,7 +66,7 @@ defmodule Ebb.Clock do
   """
   def play(server \\ __MODULE__, slot, pat) do
     checked =
-      guarded(fn ->
+      limited(fn ->
         pat = Pattern.reify(pat)
         Pattern.query_arc(pat, 0, 1)
         pat
@@ -66,7 +78,7 @@ defmodule Ebb.Clock do
   @doc "Plays cycle 0 of `pat` once, starting now (plus latency)."
   def once(server \\ __MODULE__, pat) do
     checked =
-      guarded(fn ->
+      limited(fn ->
         haps = pat |> Pattern.reify() |> Pattern.query_arc(0, 1) |> Enum.filter(&Hap.has_onset?/1)
         # encode here too, so a value OSC can't carry is reported to the caller
         Enum.each(haps, &OSC.message("/dirt/play", dirt_args(&1.value, 1.0, 0.0, 1.0)))
@@ -74,6 +86,72 @@ defmodule Ebb.Clock do
       end)
 
     with {:ok, haps} <- checked, do: GenServer.cast(server, {:once, haps})
+  end
+
+  @check_ms 1000
+
+  # Runs the d1/once check in its own process, so a pattern that hangs or
+  # eats memory can't freeze the shell either.
+  defp limited(fun) do
+    max_heap = Application.get_env(:ebb, :query_max_heap, 25_000_000)
+
+    case run_limited(%{check: fun}, @check_ms, max_heap) do
+      %{check: {:error, {:timeout, _}}} ->
+        {:error, "took longer than #{@check_ms} ms to compute cycle 0; is the pattern too heavy?"}
+
+      %{check: {:error, {:memory, msg}}} ->
+        {:error, msg}
+
+      %{check: result} ->
+        result
+    end
+  end
+
+  @doc false
+  # Runs each fun in its own unlinked process, in parallel, with a memory
+  # limit and a shared deadline. Returns `%{key => {:ok, value} | {:error,
+  # reason}}`, where reason is a message, `{:timeout, ms}` or `{:memory,
+  # message}`. A fun still running at the deadline is killed.
+  def run_limited(funs, timeout_ms, max_heap) do
+    jobs =
+      Map.new(funs, fn {key, fun} ->
+        {pid, ref} =
+          spawn_monitor(fn ->
+            Process.flag(:max_heap_size, %{size: max_heap, kill: true, error_logger: false})
+            exit({:ebb_result, guarded(fun)})
+          end)
+
+        {ref, {key, pid}}
+      end)
+
+    collect(jobs, %{}, System.monotonic_time(:millisecond) + timeout_ms, timeout_ms)
+  end
+
+  defp collect(jobs, done, _deadline, _ms) when map_size(jobs) == 0, do: done
+
+  defp collect(jobs, done, deadline, ms) do
+    wait = max(0, deadline - System.monotonic_time(:millisecond))
+
+    receive do
+      {:DOWN, ref, :process, _, reason} when is_map_key(jobs, ref) ->
+        {key, _pid} = jobs[ref]
+
+        result =
+          case reason do
+            {:ebb_result, result} -> result
+            :killed -> {:error, {:memory, "used too much memory; is the pattern too heavy?"}}
+            other -> {:error, "crashed: #{inspect(other, limit: 5)}"}
+          end
+
+        collect(Map.delete(jobs, ref), Map.put(done, key, result), deadline, ms)
+    after
+      wait ->
+        Enum.reduce(jobs, done, fn {ref, {key, pid}}, done ->
+          Process.demonitor(ref, [:flush])
+          Process.exit(pid, :kill)
+          Map.put(done, key, {:error, {:timeout, ms}})
+        end)
+    end
   end
 
   # Runs `fun`, turning any raise, throw or exit into `{:error, message}`.
@@ -90,8 +168,15 @@ defmodule Ebb.Clock do
 
   @doc "Stops one slot."
   def stop(server \\ __MODULE__, slot), do: GenServer.call(server, {:stop, slot})
-  @doc "Stops all slots."
+  @doc "Stops all slots. `unhush/1` brings them back."
   def hush(server \\ __MODULE__), do: GenServer.call(server, :hush)
+
+  @doc """
+  Brings back the slots the last `hush` stopped, with their history. Slots
+  played since the hush keep their new pattern. Returns `:ok`, or
+  `:nothing` when there is nothing to bring back.
+  """
+  def unhush(server \\ __MODULE__), do: GenServer.call(server, :unhush)
   @doc "Sets cycles per second."
   def setcps(server \\ __MODULE__, cps) when is_number(cps) and cps > 0,
     do: GenServer.call(server, {:setcps, cps / 1})
@@ -125,19 +210,51 @@ defmodule Ebb.Clock do
       cps: get.(:cps, 0.5) / 1,
       latency_us: round(get.(:latency, 0.2) * 1_000_000),
       tick_us: tick_us,
+      query_ms: round(get.(:query_timeout, 0.04) * 1000),
+      query_max_heap: get.(:query_max_heap, 25_000_000),
       slots: %{},
       history: %{},
       warned: MapSet.new(),
       solo: [],
+      hushed: nil,
       ref_cycle: 0.0,
       ref_time: now,
       cursor: F.zero(),
       start_mono: System.monotonic_time(:microsecond),
-      ticks: 0
+      ticks: 0,
+      store: get.(:store, Ebb.Slots)
     }
 
     send(self(), :tick)
-    {:ok, state}
+    {:ok, restore(state, now)}
+  end
+
+  @saved [:slots, :history, :solo, :hushed, :cps, :ref_cycle, :ref_time]
+
+  # After a restart, carry on with the same patterns, tempo and phase. The
+  # cycle comes from the wall clock, so the music stays on the beat.
+  defp restore(%{store: false} = st, _now), do: st
+
+  defp restore(st, now) do
+    case Ebb.Slots.load(st.store) do
+      %{} = saved ->
+        st = Map.merge(st, Map.take(saved, @saved))
+
+        if map_size(st.slots) > 0,
+          do: Logger.warning("ebb: clock restarted; still playing #{inspect(Map.keys(st.slots))}")
+
+        %{st | cursor: to_frac(cycle_at(st, now))}
+
+      nil ->
+        st
+    end
+  end
+
+  defp save(%{store: false} = st), do: st
+
+  defp save(st) do
+    Ebb.Slots.save(st.store, Map.take(st, @saved))
+    st
   end
 
   @impl true
@@ -149,35 +266,58 @@ defmodule Ebb.Clock do
       end
 
     {:reply, :ok,
-     %{
+     save(%{
        st
        | slots: Map.put(st.slots, slot, pat),
          history: Map.put(st.history, slot, history),
          warned: forget_warnings(st.warned, slot)
-     }}
+     })}
   end
 
   def handle_call({:stop, slot}, _from, st) do
     {:reply, :ok,
-     %{
+     save(%{
        st
        | slots: Map.delete(st.slots, slot),
          history: Map.delete(st.history, slot),
          warned: forget_warnings(st.warned, slot)
-     }}
+     })}
   end
 
-  def handle_call(:hush, _from, st),
-    do: {:reply, :ok, %{st | slots: %{}, history: %{}, warned: MapSet.new(), solo: []}}
+  def handle_call(:hush, _from, st) do
+    # hushing silence again must not forget what the first hush stopped
+    hushed =
+      if map_size(st.slots) > 0,
+        do: %{slots: st.slots, history: st.history, solo: st.solo},
+        else: st.hushed
+
+    {:reply, :ok,
+     save(%{st | slots: %{}, history: %{}, warned: MapSet.new(), solo: [], hushed: hushed})}
+  end
+
+  def handle_call(:unhush, _from, %{hushed: nil} = st), do: {:reply, :nothing, st}
+
+  def handle_call(:unhush, _from, %{hushed: h} = st) do
+    solo = if st.solo == [], do: h.solo, else: st.solo
+
+    {:reply, :ok,
+     save(%{
+       st
+       | slots: Map.merge(h.slots, st.slots),
+         history: Map.merge(h.history, st.history),
+         solo: solo,
+         hushed: nil
+     })}
+  end
 
   def handle_call(:cps, _from, st), do: {:reply, st.cps, st}
   def handle_call(:cycle, _from, st), do: {:reply, cycle_at(st, now_us()), st}
-  def handle_call({:solo, slots}, _from, st), do: {:reply, :ok, %{st | solo: slots}}
+  def handle_call({:solo, slots}, _from, st), do: {:reply, :ok, save(%{st | solo: slots})}
   def handle_call(:slots, _from, st), do: {:reply, st.slots, st}
 
   def handle_call({:setcps, cps}, _from, st) do
     now = now_us()
-    {:reply, :ok, %{st | ref_cycle: cycle_at(st, now), ref_time: now, cps: cps}}
+    {:reply, :ok, save(%{st | ref_cycle: cycle_at(st, now), ref_time: now, cps: cps})}
   end
 
   @impl true
@@ -232,7 +372,16 @@ defmodule Ebb.Clock do
 
     if F.gt?(to, st.cursor) do
       span = TimeSpan.new(st.cursor, to)
-      st = Enum.reduce(active(st), st, fn {slot, pat}, st -> play_slot(slot, pat, span, st) end)
+      active = Map.new(active(st))
+      results = query_slots(active, span, st)
+
+      before = {st.slots, st.history}
+
+      st =
+        Enum.reduce(active, st, fn {slot, _}, st -> play_result(slot, results[slot], span, st) end)
+
+      # a fallback changed a slot: keep the store in step
+      st = if {st.slots, st.history} == before, do: st, else: save(st)
       %{st | cursor: to}
     else
       st
@@ -259,31 +408,49 @@ defmodule Ebb.Clock do
   defp active(%{solo: [], slots: slots}), do: Map.to_list(slots)
   defp active(%{solo: solo, slots: slots}), do: Enum.filter(slots, fn {k, _} -> k in solo end)
 
-  # Builds every packet before sending any, so a failure part-way through
-  # a span sends nothing and the fallback pattern can take the whole span.
-  defp play_slot(slot, pat, span, st) do
-    case packets(pat, span, st) do
-      {:ok, packets, keys} ->
-        Enum.each(packets, &:gen_udp.send(st.socket, st.addr, st.port, &1))
-        warn_unknown(slot, keys, st)
+  # Queries every slot for `span`, each in its own process, in parallel and
+  # within the time and memory limits. Every packet is built before any is
+  # sent, so a failure part-way through sends nothing and the fallback
+  # pattern can take the whole span.
+  defp query_slots(pats, span, st) do
+    ctx = Map.take(st, [:cps, :latency_us, :ref_cycle, :ref_time])
+    funs = Map.new(pats, fn {slot, pat} -> {slot, fn -> packets(pat, span, ctx) end} end)
 
-      {:error, msg} ->
-        case Map.get(st.history, slot, []) do
-          [prev | older] ->
-            Logger.error("ebb: #{inspect(slot)} failed: #{msg}; back to its previous pattern")
+    funs
+    |> run_limited(st.query_ms, st.query_max_heap)
+    |> Map.new(fn
+      {slot, {:ok, result}} -> {slot, result}
+      {slot, {:error, reason}} -> {slot, {:error, reason_message(reason)}}
+    end)
+  end
 
-            st = %{
-              st
-              | slots: Map.put(st.slots, slot, prev),
-                history: Map.put(st.history, slot, older)
-            }
+  defp reason_message({:timeout, ms}),
+    do: "took longer than #{ms} ms to compute; is the pattern too heavy?"
 
-            play_slot(slot, prev, span, st)
+  defp reason_message({:memory, msg}), do: msg
+  defp reason_message(msg), do: msg
 
-          [] ->
-            Logger.error("ebb: #{inspect(slot)} stopped: #{msg}")
-            %{st | slots: Map.delete(st.slots, slot), history: Map.delete(st.history, slot)}
-        end
+  defp play_result(slot, {:ok, packets, keys}, _span, st) do
+    Enum.each(packets, &:gen_udp.send(st.socket, st.addr, st.port, &1))
+    warn_unknown(slot, keys, st)
+  end
+
+  defp play_result(slot, {:error, msg}, span, st) do
+    case Map.get(st.history, slot, []) do
+      [prev | older] ->
+        Logger.error("ebb: #{inspect(slot)} failed: #{msg}; back to its previous pattern")
+
+        st = %{
+          st
+          | slots: Map.put(st.slots, slot, prev),
+            history: Map.put(st.history, slot, older)
+        }
+
+        play_result(slot, query_slots(%{slot => prev}, span, st)[slot], span, st)
+
+      [] ->
+        Logger.error("ebb: #{inspect(slot)} stopped: #{msg}")
+        %{st | slots: Map.delete(st.slots, slot), history: Map.delete(st.history, slot)}
     end
   end
 

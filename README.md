@@ -40,6 +40,7 @@ Everything comes from `use Ebb`.
 | `d1 do ... end` | one layer per line, stacked (see below) |
 | `d1 silence()` / `stop :d1` | silences one slot |
 | `hush()` | silences everything |
+| `unhush()` | brings back what the last `hush()` stopped (slots played since keep their new pattern) |
 | `cps 0.5` / `setcps 0.5` / `setbpm 120` | sets the tempo (bpm counts 4 beats per cycle, or pass a second argument); `cps()` reads it |
 | `once pattern` | plays cycle 0 of the pattern once, starting now |
 | `solo :d1` / `unsolo()` | plays only some slots |
@@ -65,13 +66,31 @@ If a pattern passes that check but fails later while it plays (say only on
 cycle 12; a raise, `throw` or `exit` all count), the clock logs the error and puts that slot back on its previous
 pattern, for the same stretch of time, so only the broken slot changes and it
 keeps sounding. Each slot remembers its last 8 patterns; with none left, the
-slot stops. Other slots are never touched. `stop` and `hush` clear the history.
+slot stops. Other slots are never touched. `stop` clears that slot's history;
+`hush` keeps it for `unhush`.
 
 ```
 ebb: :d1 failed: boom; back to its previous pattern
 ```
 
-If the clock itself stalls (the laptop sleeps, a pattern is very heavy), it
+Every tick runs each slot's query in its own short-lived process, all in
+parallel, with a time limit (40 ms) and a memory limit (about 200 MB). A
+pattern that hangs or explodes, say `"bd*100000000"` or an endless loop in a
+custom function, only costs its own slot: it is killed and handled like any
+other failure, so it falls back to its previous pattern, and the other slots
+keep their timing. `d1` checks cycle 0 the same way, giving up after 1 s, so
+a hanging pattern can't freeze the shell either.
+
+```
+ebb: :d2 failed: took longer than 40 ms to compute; is the pattern too heavy?; back to its previous pattern
+```
+
+The slots live in a small `Ebb.Slots` process next to the clock. If the clock
+process dies anyway, its supervisor restarts it and it carries on with the
+same patterns, history, solo, tempo and phase (`ebb: clock restarted; still
+playing [:d1, :d2]`).
+
+If the clock itself stalls (the laptop sleeps, the machine is overloaded), it
 does not catch up by sending everything it missed at once: it logs
 `ebb: clock fell behind by 4.8 s; skipped the missed events` and carries on
 from now.
@@ -239,12 +258,18 @@ else, use `control(:name, pat)`. Note names follow Tidal: `c5` (or `c`) is 0,
   random seeds for `?` and `|`, so results match Strudel's.
 - `Ebb.Clock` is a GenServer that ticks every 50 ms and corrects its own
   drift. On each tick it queries one tick ahead and sends each onset as an OSC
-  bundle timestamped at onset time plus `latency` (0.2 s by default).
+  bundle timestamped at onset time plus `latency` (0.2 s by default). The
+  queries run in one process per slot (`spawn_monitor` plus
+  `:max_heap_size`), so no pattern code runs in the clock itself. The
+  supervisor uses `rest_for_one` over `[Ebb.SuperDirt, Ebb.Slots,
+  Ebb.Clock]`, and the clock saves its state to `Ebb.Slots` after every
+  change.
   Changing the cps re-anchors the cycle-to-time mapping, so the tempo changes
   without a jump.
 - `Ebb.OSC` is a native OSC 1.0 encoder and decoder.
 
-Configure it in `config/config.exs` (`host`, `port`, `cps`, `latency`, `tick`),
+Configure it in `config/config.exs` (`host`, `port`, `cps`, `latency`, `tick`,
+`query_timeout`, `query_max_heap`),
 or start your own clock with `Ebb.Clock.start_link(port: 57121, name: MyClock)`.
 
 ## Testing

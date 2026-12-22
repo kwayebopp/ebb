@@ -76,6 +76,8 @@ defmodule Ebb.Live do
   def stop(slot), do: Clock.stop(slot)
   @doc "Silences everything."
   def hush, do: Clock.hush()
+  @doc "Brings back what the last `hush` stopped."
+  def unhush, do: Clock.unhush()
   @doc "Sets cycles per second."
   def setcps(cps), do: Clock.setcps(cps)
   @doc "Short for `setcps/1`."
