@@ -166,6 +166,27 @@ code. Set `ctrl_port` or `ctrl_host` in `config/config.exs`, or
 `ctrl_listen: false` to turn the listener off. If the port is taken (Tidal is
 running, say), Ebb logs it and carries on without listening.
 
+## Pattern server (other languages)
+
+`Ebb.Server` listens on TCP `127.0.0.1:6013` for patterns from other
+languages, one JSON object per line. A pattern is a tree of calls, built
+only from Ebb's pattern functions; no code is evaluated.
+
+```
+> {"id": 1, "op": "play", "slot": "d1", "pattern": ["every", 4, ["fast", 2], ["s", "bd*2 [~ sd]"]]}
+< {"id": 1, "ok": true}
+> {"id": 2, "op": "play", "slot": "d1", "pattern": ["fsat", 2, "hh*8"]}
+< {"id": 2, "error": "tree: unknown function \"fsat\" (did you mean fast?)"}
+```
+
+Errors come back to the client, and the slot keeps its old pattern. Later
+failures are pushed as events. The server also takes `once`, `stop`,
+`hush`, `unhush`, `mute`, `solo`, `setcps` and `query`, which returns the
+events as JSON without playing them. A clock restart doesn't drop clients.
+The full format is in [docs/protocol.md](docs/protocol.md). Set
+`server_listen: false` to turn it off; to listen beyond loopback, set
+`server_host` and `server_token`.
+
 ## Mini-notation
 
 | Syntax | Meaning |

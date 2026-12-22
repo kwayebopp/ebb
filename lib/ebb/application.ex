@@ -13,16 +13,35 @@ defmodule Ebb.Application do
 
   @impl true
   def start(_type, _args) do
-    children =
-      if Application.get_env(:ebb, :start_clock, true),
-        do: [Ebb.SuperDirt, Ebb.Slots, Ebb.Clock] ++ listener(),
-        else: []
+    core =
+      if Application.get_env(:ebb, :start_clock, true) do
+        # rest_for_one: if the store dies the clock restarts with it, and if
+        # the clock dies alone it restarts and reads its slots back from the
+        # store. SuperDirt is :temporary, so it never takes the others down.
+        [
+          %{
+            id: Ebb.Core,
+            type: :supervisor,
+            start:
+              {Supervisor, :start_link,
+               [
+                 [Ebb.SuperDirt, Ebb.Slots, Ebb.Clock] ++ listener(),
+                 [strategy: :rest_for_one, name: Ebb.Core]
+               ]}
+          }
+        ] ++ server()
+      else
+        []
+      end
 
-    # rest_for_one: if the store dies the clock restarts with it, and if the
-    # clock dies alone it restarts and reads its slots back from the store.
-    # SuperDirt is :temporary, so it never takes the others down.
-    Supervisor.start_link(children, strategy: :rest_for_one, name: Ebb.Supervisor)
+    # The event registry and the pattern server sit beside the core, so a
+    # clock restart never drops a connected client.
+    children = [{Registry, keys: :duplicate, name: Ebb.Events} | core]
+    Supervisor.start_link(children, strategy: :one_for_one, name: Ebb.Supervisor)
   end
+
+  defp server,
+    do: if(Application.get_env(:ebb, :server_listen, true), do: [Ebb.Server], else: [])
 
   defp listener,
     do: if(Application.get_env(:ebb, :ctrl_listen, true), do: [Ebb.Listener], else: [])
