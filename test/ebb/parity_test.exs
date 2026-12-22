@@ -84,9 +84,9 @@ defmodule Ebb.ParityTest do
       assert "0 1 2 3" |> within(0.25, 0.75, &add(&1, 10)) |> vals() == [0, 11, 12, 3]
 
       assert "0 1" |> within(0, 0.5, &fast(&1, 2)) |> ev() == [
-               {0.0, "0"},
-               {0.25, "1"},
-               {0.5, "1"}
+               {0.0, 0},
+               {0.25, 1},
+               {0.5, 1}
              ]
 
       assert "1" |> ply_with(3, &add(&1, 1)) |> vals() == [1, 2, 3]
