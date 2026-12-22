@@ -33,13 +33,17 @@ defmodule Cyclone.SuperDirt do
 
   @mac_sclang "/Applications/SuperCollider.app/Contents/MacOS/sclang"
   @ready ~r/SuperDirt: listening to Tidal on port (\d+)/
+  @server ~r/Booting server '[^']*' on address ([\w.:-]+?):(\d+)/
   # sclang lines worth showing while you play
   @noteworthy ~r/^(ERROR|FAILURE|WARNING|exception)|could be found|^late \d/
   @keep_lines 200
 
   def start_link(opts \\ []), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
 
-  @doc "`:ready`, `:booting`, or `:not_managed` when Cyclone did not start SuperDirt."
+  @doc """
+  `:ready`, `:booting`, `:loading` (SuperDirt listens, scsynth still loads
+  samples), or `:not_managed` when Cyclone did not start SuperDirt.
+  """
   def status do
     if Process.whereis(__MODULE__), do: GenServer.call(__MODULE__, :status), else: :not_managed
   end
@@ -92,7 +96,7 @@ defmodule Cyclone.SuperDirt do
         env: [{~c"CYCLONE_DIRT_PORT", to_charlist(port)}]
       ])
 
-    st = %{port: os_port, status: :booting, lines: [], expected_port: port}
+    st = %{port: os_port, status: :booting, lines: [], expected_port: port, server: nil}
     deadline = started + timeout * 1000
 
     case await_ready(st, deadline) do
@@ -123,8 +127,10 @@ defmodule Cyclone.SuperDirt do
 
     receive do
       {^os_port, {:data, data}} ->
-        st = take_line(st, data)
-        if st.status == :ready, do: {:ok, st}, else: await_ready(st, deadline)
+        case take_line(st, data) do
+          %{status: :loading} = st -> {:ok, finish_loading(st, deadline)}
+          st -> await_ready(st, deadline)
+        end
 
       {^os_port, {:exit_status, status}} ->
         {:exited, status, st}
@@ -147,9 +153,15 @@ defmodule Cyclone.SuperDirt do
           )
         end
 
-        %{st | status: :ready}
+        %{st | status: :loading}
 
       _ ->
+        st =
+          case Regex.run(@server, line) do
+            [_, host, port] -> %{st | server: {host, String.to_integer(port)}}
+            _ -> st
+          end
+
         if st.status == :ready and line =~ @noteworthy, do: Logger.warning("sclang: " <> line)
         st
     end
@@ -163,10 +175,15 @@ defmodule Cyclone.SuperDirt do
 
   @impl true
   def handle_info({port, {:data, data}}, %{port: port} = st) do
-    was = st.status
-    st = take_line(st, data)
-    if was == :booting and st.status == :ready, do: Logger.info("cyclone: SuperDirt ready")
-    {:noreply, st}
+    case take_line(st, data) do
+      %{status: :loading} = st ->
+        st = finish_loading(st, System.monotonic_time(:millisecond) + 60_000)
+        Logger.info("cyclone: SuperDirt ready")
+        {:noreply, st}
+
+      st ->
+        {:noreply, st}
+    end
   end
 
   def handle_info({port, {:exit_status, status}}, %{port: port} = st) do
@@ -185,6 +202,84 @@ defmodule Cyclone.SuperDirt do
   end
 
   # ---------------------------------------------------------------------
+
+  # SuperDirt says it is listening before scsynth has finished reading the
+  # samples (unless startup.scd calls s.sync). scsynth runs async commands in
+  # order, so its /synced reply to our /sync means the samples are loaded.
+  defp finish_loading(%{server: nil} = st, _deadline) do
+    Logger.warning("cyclone: could not see scsynth's address; samples may still be loading")
+    %{st | status: :ready}
+  end
+
+  defp finish_loading(%{server: {host, port}} = st, deadline) do
+    case sync_server(host, port, max(deadline - System.monotonic_time(:millisecond), 1000)) do
+      :ok ->
+        :ok
+
+      {:error, reason} ->
+        Logger.warning(
+          "cyclone: scsynth did not confirm sample loading (#{inspect(reason)}); continuing"
+        )
+    end
+
+    %{st | status: :ready}
+  end
+
+  @doc false
+  # Sends /sync to scsynth and waits for the matching /synced, resending
+  # every 2 s in case a packet is lost.
+  def sync_server(host, port, timeout_ms) do
+    with {:ok, addr} <-
+           host
+           |> String.replace("localhost", "127.0.0.1")
+           |> to_charlist()
+           |> :inet.getaddr(:inet),
+         {:ok, sock} <- :gen_udp.open(0, [:binary, active: false]) do
+      id = :rand.uniform(1_000_000)
+      deadline = System.monotonic_time(:millisecond) + timeout_ms
+
+      try do
+        await_synced(sock, addr, port, id, deadline)
+      after
+        :gen_udp.close(sock)
+      end
+    end
+  end
+
+  defp await_synced(sock, addr, port, id, deadline) do
+    left = deadline - System.monotonic_time(:millisecond)
+
+    if left <= 0 do
+      {:error, :timeout}
+    else
+      :ok = :gen_udp.send(sock, addr, port, Cyclone.OSC.message("/sync", [id]))
+      recv_synced(sock, addr, port, id, deadline, System.monotonic_time(:millisecond) + 2000)
+    end
+  end
+
+  defp recv_synced(sock, addr, port, id, deadline, resend_at) do
+    wait = max(min(deadline, resend_at) - System.monotonic_time(:millisecond), 0)
+
+    case :gen_udp.recv(sock, 0, wait) do
+      {:ok, {_, _, packet}} ->
+        case safe_decode(packet) do
+          {:message, "/synced", [^id]} -> :ok
+          _ -> recv_synced(sock, addr, port, id, deadline, resend_at)
+        end
+
+      {:error, :timeout} ->
+        await_synced(sock, addr, port, id, deadline)
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  defp safe_decode(packet) do
+    Cyclone.OSC.decode(packet)
+  rescue
+    _ -> :invalid
+  end
 
   defp tail(st, n), do: st.lines |> Enum.take(n) |> Enum.reverse() |> Enum.join("\n")
 

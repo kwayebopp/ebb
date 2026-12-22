@@ -109,7 +109,10 @@ anywhere.
 ## SuperCollider and SuperDirt
 
 With the default `superdirt: :auto`, starting the app runs `sclang` and waits
-for SuperDirt to say it is listening. Quitting stops sclang and scsynth again.
+until SuperDirt is listening and scsynth has finished loading the samples.
+SuperDirt says it is listening before the samples are in memory (unless
+`startup.scd` calls `s.sync`), so Cyclone also sends scsynth `/sync` and waits
+for `/synced`. Quitting stops sclang and scsynth again.
 
 - **Your `startup.scd` is respected.** sclang always runs it. If it mentions
   SuperDirt, Cyclone assumes it starts SuperDirt (with your audio device and
@@ -124,7 +127,7 @@ for SuperDirt to say it is listening. Quitting stops sclang and scsynth again.
 - **sclang warnings show up in iex.** Missing samples, "late" messages and
   errors appear as log warnings. `Cyclone.SuperDirt.log(50)` shows the last
   lines sclang printed, and `Cyclone.SuperDirt.status()` returns `:ready`,
-  `:booting` or `:not_managed`.
+  `:booting`, `:loading` or `:not_managed`.
 
 | Config (`config/config.exs`) | Default | |
 |---|---|---|
