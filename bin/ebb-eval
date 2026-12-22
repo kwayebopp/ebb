@@ -1,0 +1,42 @@
+#!/bin/sh
+# Evaluates Elixir code from stdin in a running Ebb (see bin/ebb).
+#
+# Usage: bin/ebb-eval [--source NAME] [--line N] [--gen N] < code
+#
+# --line is the 0-based line of the source that the code starts on.
+# Prints one line of JSON. Exits 0 if it worked, 1 if the code failed,
+# 2 if Ebb could not be reached or the options are wrong.
+
+dir=$(dirname "$0")
+source=editor line=0 gen=nil
+
+fail() { echo "ebb-eval: $1" >&2; exit 2; }
+number() { case "$2" in ''|*[!0-9]*) fail "$1 needs a whole number" ;; esac; }
+
+while [ $# -gt 0 ]; do
+  [ $# -ge 2 ] || fail "$1 needs a value"
+  case "$1" in
+    --source) source=$2 ;;
+    --line) number "$1" "$2"; line=$2 ;;
+    --gen) number "$1" "$2"; gen=$2 ;;
+    *) fail "unknown option $1" ;;
+  esac
+  shift 2
+done
+
+call=$dir/../_build/erl_call
+[ -x "$call" ] || call=$(command -v erl_call) || fail "erl_call not found; start Ebb with bin/ebb"
+
+code=$(base64 | tr -d '\n')
+source=$(printf %s "$source" | base64 | tr -d '\n')
+
+out=$(printf "'Elixir.Ebb.Eval':request(<<\"%s\">>, <<\"%s\">>, %s, %s).\n" "$code" "$source" "$line" "$gen" |
+  "$call" -r -name "${EBB_NODE:-ebb@127.0.0.1}" -timeout 15 -fetch_stdout -no_result_term -e) ||
+  fail "could not reach ${EBB_NODE:-ebb@127.0.0.1}; is bin/ebb running?"
+
+[ -n "$out" ] && printf '%s\n' "$out"
+case "$out" in
+  *'"ok":true'*) exit 0 ;;
+  *'"ok":false'*) exit 1 ;;
+  *) fail "no reply from Ebb" ;;
+esac

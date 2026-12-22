@@ -29,7 +29,7 @@ defmodule Ebb.Application do
                  [strategy: :rest_for_one, name: Ebb.Core]
                ]}
           }
-        ] ++ server()
+        ] ++ server() ++ [Ebb.Eval]
       else
         []
       end

@@ -187,6 +187,37 @@ The full format is in [docs/protocol.md](docs/protocol.md). Set
 `server_listen: false` to turn it off; to listen beyond loopback, set
 `server_host` and `server_token`.
 
+## Playing from an editor (no prompt)
+
+`bin/ebb` runs Ebb without an `iex` prompt. It keeps playing whether or not
+an editor is connected; Ctrl+C or a TERM signal stops it, and SuperDirt with
+it. `bin/ebb-eval` sends it Elixir code on stdin and prints one line of JSON:
+
+```sh
+bin/ebb
+echo 'd1 s("bd*2 sd")' | bin/ebb-eval --source set.exs --line 6 --gen 3
+# {"ok":true,"slots":["d1"],"value":":ok","gen":3}
+```
+
+- All options are optional. `--source` names the code in error messages,
+  `--line` is the 0-based line the code starts on (messages count from 1, as
+  editors do), and `--gen` is a number of your own, returned in the reply.
+- `slots` lists what the code played. On failure the reply is
+  `{"ok": false, "error": "...", "slots": [...], "gen": ...}`, and `slots`
+  holds what played before the error.
+- It exits 0 if the code worked, 1 if it failed and 2 if Ebb could not be
+  reached.
+- Variables and imports last from one evaluation to the next, as in `iex`.
+  Code still running after 10 seconds is stopped. What the code prints goes
+  to `bin/ebb`'s own output, not to the reply.
+- To see patterns that fail on a later cycle, stay connected to the pattern
+  server, which sends each failure as a line of JSON: `nc 127.0.0.1 6013`
+  (see [events](docs/protocol.md#events)).
+
+The node is `ebb@127.0.0.1`; set `EBB_NODE` for both scripts to change it. It
+accepts connections from this machine only, from programs that can read your
+`~/.erlang.cookie`. Inside a node you can call `eval_source/4` directly.
+
 ## Mini-notation
 
 | Syntax | Meaning |

@@ -59,9 +59,10 @@ defmodule Ebb.Live do
   def play(slot, pat) do
     case Clock.play(slot, pat) do
       :ok ->
-        :ok
+        Ebb.Eval.note({:slot, slot})
 
       {:error, msg} ->
+        Ebb.Eval.note("#{inspect(slot)} not changed: #{msg}")
         IO.puts(:stderr, "ebb: #{inspect(slot)} not changed: #{msg}")
         :error
     end
@@ -92,6 +93,7 @@ defmodule Ebb.Live do
         :ok
 
       {:error, msg} ->
+        Ebb.Eval.note("once: #{msg}")
         IO.puts(:stderr, "ebb: once: #{msg}")
         :error
     end
@@ -111,7 +113,28 @@ defmodule Ebb.Live do
   @doc "The current cycle position."
   def now, do: Clock.cycle()
 
+  @doc """
+  Evaluates `code` for an editor, as if typed at the prompt. Never raises.
+
+  `source` names the code in error messages, `line` is the 0-based line of
+  that source the code starts on, and `gen` is the editor's own number for
+  this evaluation, returned as given.
+
+      eval_source(~S|d1 s("bd sn")|, "dilla.exs", 6, 3)
+      #=> %{ok: true, slots: ["d1"], value: ":ok", gen: 3}
+      eval_source("d1 s(", "dilla.exs", 6, 4)
+      #=> %{ok: false, error: "...dilla.exs:7:6...", slots: [], gen: 4}
+
+  `slots` lists the slots the code played, also when a later line failed.
+  Code still running after 10 s is stopped. Patterns that fail on a later
+  cycle are reported as pattern server events (see docs/protocol.md).
+  """
+  def eval_source(code, source \\ "editor", line \\ 0, gen \\ nil),
+    do: Ebb.Eval.eval(code, source, line, gen)
+
   defp no_clock do
+    Ebb.Eval.note("the clock is not running")
+
     IO.puts(
       :stderr,
       "ebb: the clock is not running (start it with Ebb.Clock.start_link/1)"
