@@ -112,6 +112,59 @@ defmodule Ebb.LiveTest do
     assert Map.keys(Clock.slots()) == [:d2]
   end
 
+  defp fail_after(at, failure) do
+    limit = Fraction.new(round(at * 1000), 1000)
+    ok = Pattern.reify("bomb")
+
+    Pattern.new(fn st ->
+      if Fraction.gte?(st.span.begin, limit), do: failure.(), else: Pattern.query(ok, st)
+    end)
+  end
+
+  test "throw and exit in a playing pattern fall back instead of crashing the clock",
+       %{listener: l} do
+    clock = Process.whereis(Clock)
+
+    for {failure, text} <- [
+          {fn -> throw(:oops) end, "** (throw) :oops"},
+          {fn -> exit(:gone) end, "** (exit) :gone"}
+        ] do
+      d1("hh*4")
+      d1(fail_after(Clock.cycle() + 0.25, failure))
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          Process.sleep(500)
+          drain(l)
+          assert await_sound(l, "hh")
+        end)
+
+      assert log =~ "ebb: :d1 failed: #{text}; back to its previous pattern"
+    end
+
+    assert Process.whereis(Clock) == clock
+  end
+
+  test "d1 and once report a throw or an unsendable value and keep the clock" do
+    clock = Process.whereis(Clock)
+    boom = Pattern.new(fn _ -> throw(:oops) end)
+
+    err = ExUnit.CaptureIO.capture_io(:stderr, fn -> assert d1(boom) == :error end)
+    assert err == "ebb: :d1 not changed: ** (throw) :oops\n"
+
+    err = ExUnit.CaptureIO.capture_io(:stderr, fn -> assert once(pure({:a, 1})) == :error end)
+    assert err =~ "ebb: once: "
+
+    assert Process.whereis(Clock) == clock
+  end
+
+  test "a stray message to the clock is logged, not fatal" do
+    clock = Process.whereis(Clock)
+    log = ExUnit.CaptureLog.capture_log(fn -> send(clock, :junk) && Clock.cps() end)
+    assert log =~ "ebb: clock ignored an unexpected message: :junk"
+    assert Process.whereis(Clock) == clock
+  end
+
   test "a misspelled control warns once per slot, with a suggestion", %{listener: l} do
     log =
       ExUnit.CaptureLog.capture_log(fn ->

@@ -53,20 +53,39 @@ defmodule Ebb.Clock do
   is returned.
   """
   def play(server \\ __MODULE__, slot, pat) do
-    pat = Pattern.reify(pat)
-    Pattern.query_arc(pat, 0, 1)
-    GenServer.call(server, {:play, slot, pat})
-  rescue
-    e -> {:error, Exception.message(e)}
+    checked =
+      guarded(fn ->
+        pat = Pattern.reify(pat)
+        Pattern.query_arc(pat, 0, 1)
+        pat
+      end)
+
+    with {:ok, pat} <- checked, do: GenServer.call(server, {:play, slot, pat})
   end
 
   @doc "Plays cycle 0 of `pat` once, starting now (plus latency)."
   def once(server \\ __MODULE__, pat) do
-    pat = Pattern.reify(pat)
-    haps = pat |> Pattern.query_arc(0, 1) |> Enum.filter(&Hap.has_onset?/1)
-    GenServer.cast(server, {:once, haps})
+    checked =
+      guarded(fn ->
+        haps = pat |> Pattern.reify() |> Pattern.query_arc(0, 1) |> Enum.filter(&Hap.has_onset?/1)
+        # encode here too, so a value OSC can't carry is reported to the caller
+        Enum.each(haps, &OSC.message("/dirt/play", dirt_args(&1.value, 1.0, 0.0, 1.0)))
+        haps
+      end)
+
+    with {:ok, haps} <- checked, do: GenServer.cast(server, {:once, haps})
+  end
+
+  # Runs `fun`, turning any raise, throw or exit into `{:error, message}`.
+  # Only pattern code runs inside: calls to the clock itself stay outside,
+  # so a missing clock still exits with `:noproc` for `Ebb.Live`.
+  @doc false
+  def guarded(fun) do
+    {:ok, fun.()}
   rescue
     e -> {:error, Exception.message(e)}
+  catch
+    kind, reason -> {:error, Exception.format_banner(kind, reason)}
   end
 
   @doc "Stops one slot."
@@ -165,11 +184,18 @@ defmodule Ebb.Clock do
   def handle_cast({:once, haps}, st) do
     start = now_us()
 
-    Enum.each(haps, fn hap ->
-      onset = F.to_float(hap.whole.begin)
-      time = start + round(onset / st.cps * 1_000_000) + st.latency_us
-      send_at(hap, onset, time, st)
-    end)
+    packets =
+      guarded(fn ->
+        Enum.map(haps, fn hap ->
+          onset = F.to_float(hap.whole.begin)
+          packet_at(hap, onset, start + round(onset / st.cps * 1_000_000) + st.latency_us, st)
+        end)
+      end)
+
+    case packets do
+      {:ok, packets} -> Enum.each(packets, &:gen_udp.send(st.socket, st.addr, st.port, &1))
+      {:error, msg} -> Logger.error("ebb: once failed: #{msg}")
+    end
 
     {:noreply, st}
   end
@@ -182,6 +208,12 @@ defmodule Ebb.Clock do
     delay_ms = max(0, div(next - System.monotonic_time(:microsecond), 1000))
     Process.send_after(self(), :tick, delay_ms)
     {:noreply, %{st | ticks: ticks}}
+  end
+
+  # Anything else (a stray send, a late reply) is logged, never fatal.
+  def handle_info(msg, st) do
+    Logger.warning("ebb: clock ignored an unexpected message: #{inspect(msg, limit: 5)}")
+    {:noreply, st}
   end
 
   defp tick(st) do
@@ -237,6 +269,8 @@ defmodule Ebb.Clock do
     {:ok, Enum.map(haps, &hap_packet(&1, st)), keys}
   rescue
     e -> {:error, Exception.message(e)}
+  catch
+    kind, reason -> {:error, Exception.format_banner(kind, reason)}
   end
 
   # A typo such as `gian` would otherwise be ignored by SuperDirt without a
@@ -264,9 +298,6 @@ defmodule Ebb.Clock do
     onset = F.to_float(hap.whole.begin)
     packet_at(hap, onset, round(time_at(st, onset)) + st.latency_us, st)
   end
-
-  defp send_at(hap, onset, time, st),
-    do: :gen_udp.send(st.socket, st.addr, st.port, packet_at(hap, onset, time, st))
 
   defp packet_at(hap, onset, time, st) do
     delta = F.to_float(Hap.duration(hap)) / st.cps
