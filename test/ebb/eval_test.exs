@@ -27,8 +27,15 @@ defmodule Ebb.EvalTest do
     1 + 1
     '''
 
-    assert eval_source(code, "a.exs", 0, 3) ==
-             %{ok: true, slots: ["d1", "drums"], value: "2", gen: 3}
+    assert eval_source(code, "a.exs", 0, 3) == %{
+             ok: true,
+             slots: ["d1", "drums"],
+             value: "2",
+             output: "",
+             gen: 3,
+             error: nil,
+             errors: []
+           }
 
     assert Clock.slots() |> Map.keys() |> Enum.sort() == [:d1, :drums]
   end
@@ -40,39 +47,96 @@ defmodule Ebb.EvalTest do
     assert %{ok: true, value: "8"} = eval_source("1 <<< 3")
   end
 
-  test "errors name the source and its 1-based line" do
-    for code <- ["\nd1 s(", "\nd1 nope", "\nnope(1)", "\nraise \"boom\"", "\nd1 ~m\"bd [\""] do
-      assert %{ok: false, error: error, slots: [], gen: 4} = eval_source(code, "a.exs", 6, 4)
-      assert error =~ "a.exs:8", "#{inspect(code)} gave: #{error}"
+  test "errors carry a 0-based line, and the text the 1-based one" do
+    for code <- [
+          "\nd1 s(",
+          "\nd1 nope",
+          "\nnope(1)",
+          "\nraise \"boom\"",
+          "\nthrow :x",
+          "\n1 + )",
+          "\n[1}",
+          "\nd1 ~m\"bd [\""
+        ] do
+      reply = eval_source(code, "a.exs", 6, 4)
+      assert %{ok: false, slots: [], value: nil, gen: 4, errors: [error]} = reply
+
+      assert %{slot: nil, line: 7, message: message} = error,
+             "#{inspect(code)}: #{inspect(error)}"
+
+      refute message =~ "a.exs"
+      assert reply.error == "a.exs:8: " <> message
     end
 
-    assert eval_source("\nnope", "a.exs", 6, 4).error =~ ~s(undefined variable "nope")
-    assert %{ok: false, error: "a.exs:1: throw: :x"} = eval_source("throw :x", "a.exs", 0, 1)
-    assert %{ok: false} = eval_source("exit :x")
+    assert eval_source("nope").error =~ ~s(undefined variable "nope")
+    assert %{ok: false, errors: [%{message: "exit: :x"}]} = eval_source("exit :x")
   end
 
-  test "a rejected pattern is an error, and slots played before it are listed" do
+  test "rejected patterns carry their slot and line, and later code still runs" do
+    code = ~S"""
+    d1 "bd"
+    for _ <- [1] do
+      d2 "bd ["
+    end
+    "bd ["
+    |> then(&p(:drums, &1))
+    once "sn ["
+    d3 do
+      s("bd")
+    end
+    """
+
     capture_io(:stderr, fn ->
-      reply = eval_source(~S|d1 "bd"; d2 "bd ["; once "sn ["|)
-      assert %{ok: false, slots: ["d1"], error: error} = reply
-      assert error =~ ":d2 not changed: "
-      assert error =~ "once: "
+      reply = eval_source(code)
+      assert %{ok: false, slots: ["d1", "d3"], value: nil, errors: errors} = reply
+
+      assert [{"d2", 2}, {"drums", 4}, {nil, 6}] = Enum.map(errors, &{&1.slot, &1.line})
+      assert hd(errors).message =~ ":d2 not changed: "
+      assert reply.error =~ "editor:3: :d2 not changed: "
+      assert reply.error =~ "\neditor:7: once: "
     end)
 
     assert %{ok: false, slots: ["d3"]} = eval_source(~S|d3 "bd"; raise "boom"|)
   end
 
+  test "printed text is returned, and long text is cut" do
+    assert %{output: "é\n1\n", value: "1"} = eval_source(~S|IO.puts("é"); IO.inspect(1)|)
+    assert %{output: output} = eval_source(~S|IO.write(String.duplicate("é", 10_001))|)
+    assert output == String.duplicate("é", 10_000) <> "…"
+    assert %{output: output} = eval_source(~S|IO.write(String.duplicate("é", 10_000))|)
+    assert output == String.duplicate("é", 10_000)
+    assert %{value: value} = eval_source(~S|String.duplicate("a", 3000)|)
+    assert String.length(value) == 2001 and String.ends_with?(value, "…")
+  end
+
   test "code that never ends is stopped and the next one runs" do
-    assert %{ok: false, error: error} = eval_source("Process.sleep(:infinity)")
-    assert error =~ "still running after 500 ms"
+    reply = eval_source(~S|d1 "bd"; IO.puts("hi"); Process.sleep(:infinity)|)
+    message = "still running after 500 ms; stopped"
+
+    assert %{ok: false, slots: ["d1"], output: "hi\n", value: nil, error: ^message} = reply
+    assert reply.errors == [%{slot: nil, line: nil, message: message}]
     assert %{ok: true} = eval_source("1")
+
+    for {code, value} <- [
+          {"", "nil"},
+          {"# c", "nil"},
+          {"(1; 2)", "2"},
+          {"(1)", "1"},
+          {"[1, 2]", "[1, 2]"},
+          {"(1; 2)\n3", "3"}
+        ] do
+      assert %{ok: true, value: ^value} = eval_source(code)
+    end
   end
 
   test "request takes base64 and prints one line of JSON" do
     b64 = &Base.encode64/1
     out = capture_io(fn -> Eval.request(b64.(~S|d1 "é"|), b64.("a b.exs"), 0, nil) end)
     assert [json] = String.split(out, "\n", trim: true)
-    assert %{"ok" => true, "slots" => ["d1"], "gen" => nil} = JSON.decode!(json)
+    reply = JSON.decode!(json)
+    assert %{"ok" => true, "slots" => ["d1"], "gen" => nil} = reply
+
+    assert Enum.sort(Map.keys(reply)) == ~w(error errors gen ok output slots value)
   end
 
   test "without the evaluator it says so" do

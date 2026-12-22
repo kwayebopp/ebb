@@ -196,20 +196,38 @@ it. `bin/ebb-eval` sends it Elixir code on stdin and prints one line of JSON:
 ```sh
 bin/ebb
 echo 'd1 s("bd*2 sd")' | bin/ebb-eval --source set.exs --line 6 --gen 3
-# {"ok":true,"slots":["d1"],"value":":ok","gen":3}
+```
+
+```json
+{"ok": true, "slots": ["d1"], "value": ":ok", "output": "", "gen": 3, "error": null, "errors": []}
 ```
 
 - All options are optional. `--source` names the code in error messages,
-  `--line` is the 0-based line the code starts on (messages count from 1, as
-  editors do), and `--gen` is a number of your own, returned in the reply.
-- `slots` lists what the code played. On failure the reply is
-  `{"ok": false, "error": "...", "slots": [...], "gen": ...}`, and `slots`
-  holds what played before the error.
-- It exits 0 if the code worked, 1 if it failed and 2 if Ebb could not be
-  reached.
+  `--line` is the 0-based line the code starts on, and `--gen` is a number
+  of your own, returned in the reply.
+- Every reply has the same fields, and Plink's `plink --listen` uses the
+  same ones:
+
+  | field | meaning |
+  |---|---|
+  | `ok` | whether it ran without errors |
+  | `slots` | the slots it played, also when something failed later on |
+  | `value` | the last value, cut at 2000 characters; `null` after an error |
+  | `output` | what the code printed, cut at 10000 characters |
+  | `gen` | the `--gen` you gave, or `null` |
+  | `error` | every error as text, with 1-based lines, or `null` |
+  | `errors` | a list of `{"slot", "line", "message"}`; `line` is 0-based |
+
+  Text that was cut ends with `…`. In `errors`, `slot` is `null` for an error
+  outside a slot, and `line` is `null` when it isn't known. For `p` and `once`
+  it is the line their statement starts on.
+- A pattern that is rejected (its slot keeps the old one) doesn't stop the
+  code after it. Any other error does.
+- It exits 0 if the code worked and 1 if it failed. It exits 2, with a
+  message on stderr and no JSON, if Ebb could not be reached or the options
+  are wrong.
 - Variables and imports last from one evaluation to the next, as in `iex`.
-  Code still running after 10 seconds is stopped. What the code prints goes
-  to `bin/ebb`'s own output, not to the reply.
+  Code still running after 10 seconds is stopped.
 - To see patterns that fail on a later cycle, stay connected to the pattern
   server, which sends each failure as a line of JSON: `nc 127.0.0.1 6013`
   (see [events](docs/protocol.md#events)).
