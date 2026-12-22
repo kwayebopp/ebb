@@ -71,8 +71,8 @@ each event it plays:
 |---|---|
 | `slot` | the slot, or `null` for a `once` |
 | `ranges` | `[source, gen, line, from, to]` for every word that shaped the event |
-| `time` | when the sound starts, in Unix seconds, latency included |
-| `dur` | the event's length in seconds |
+| `time` | when the sound starts, in Unix seconds, latency and `nudge` included |
+| `dur` | how long the event lasts, in seconds, after `clip` and `legato` |
 | `color` | the event's `color` control, or `null` |
 
 - `source` and `gen` are the ones given to `bin/ebb-eval` or `eval_source/4`.

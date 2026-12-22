@@ -590,24 +590,38 @@ defmodule Ebb.Clock do
     do: Process.whereis(Ebb.Events) != nil and Registry.lookup(Ebb.Events, :highlights) != []
 
   # The words of evaluated code that made this event (see Ebb.Source). `time`
-  # is the packet's own, so both name the moment the sound starts.
-  defp highlight(_hap, _time, _dur, %{highlight: false}), do: nil
+  # is the packet's own, moved by `nudge` as SuperDirt moves the sound.
+  defp highlight(_hap, _time, %{highlight: false}), do: nil
 
-  defp highlight(hap, time, dur, _st) do
+  defp highlight(hap, time, st) do
     ranges =
       for {source, gen, line, from, to} <- Map.get(hap.context, :locations, []),
           uniq: true,
           do: [source, gen, line, from, to]
 
-    color =
-      case hap.value do
-        %{color: color} when is_binary(color) -> color
-        _ -> nil
-      end
+    if ranges != [] do
+      controls = if is_map(hap.value), do: hap.value, else: %{}
 
-    if ranges != [],
-      do: %{event: "highlight", ranges: ranges, time: time / 1_000_000, dur: dur, color: color}
+      %{
+        event: "highlight",
+        ranges: ranges,
+        time: time / 1_000_000 + number(controls[:nudge], 0),
+        dur: seconds(hap, controls, st),
+        color: controls[:color] && osc_value(controls[:color]) |> to_string()
+      }
+    end
   end
+
+  # How long the event sounds: `duration` (in cycles) replaces its own length,
+  # and `clip` and `legato` scale it.
+  defp seconds(hap, controls, st) do
+    cycles = number(controls[:duration], F.to_float(Hap.duration(hap)))
+    cycles * number(controls[:clip], 1) * number(controls[:legato], 1) / st.cps
+  end
+
+  defp number(%F{} = f, _default), do: F.to_float(f)
+  defp number(n, _default) when is_number(n), do: n
+  defp number(_, default), do: default
 
   # Tells subscribers (Ebb.Server connections) what happened to a slot.
   defp publish(event) do
@@ -629,7 +643,7 @@ defmodule Ebb.Clock do
   defp packet_at(hap, onset, time, st) do
     delta = F.to_float(Hap.duration(hap)) / st.cps
     msg = OSC.message("/dirt/play", dirt_args(hap.value, st.cps, onset, delta))
-    {OSC.bundle(time, [msg]), highlight(hap, time, delta, st)}
+    {OSC.bundle(time, [msg]), highlight(hap, time, st)}
   end
 
   @doc false
@@ -640,7 +654,8 @@ defmodule Ebb.Clock do
 
     extra =
       params
-      |> Enum.reject(fn {_, v} -> is_nil(v) end)
+      # color is for editors that highlight events, not for the synth
+      |> Enum.reject(fn {k, v} -> is_nil(v) or k == :color end)
       |> Enum.map(fn {k, v} -> {to_string(k), osc_value(v)} end)
       |> Enum.sort()
 

@@ -175,10 +175,38 @@ defmodule Ebb.HighlightTest do
     conn = connect(port)
     assert %{"ok" => true} = ask(conn, %{op: "highlights", on: true})
     assert %{"ok" => true} = ask(conn, %{op: "play", slot: "d2", pattern: ["s", "hh*8"]})
-    code = ~S'once s("bd") |> fmap(&Map.put(&1, :color, "red"))'
+    code = ~S'once s("bd") |> color("red")'
     assert %{ok: true} = Eval.eval(code, "a.exs", 0, 1)
-    assert %{"slot" => nil, "color" => "red", "ranges" => [["a.exs", 1, 0, 8, 10]]} = next(conn)
+    assert %{"slot" => nil, "color" => "red", "ranges" => [_, _]} = next(conn)
     assert %{"error" => _} = ask(conn, %{op: "highlights"})
+  end
+
+  test "time and dur follow what SuperDirt does with the event", %{port: port} do
+    conn = connect(port)
+    assert %{"ok" => true} = ask(conn, %{op: "highlights", on: true})
+
+    # one event of a cycle, 0.5 s at 2 cps
+    for {controls, dur} <- [
+          {"", 0.5},
+          {"|> legato(0.5)", 0.25},
+          {"|> clip(2) |> legato(0.5)", 0.5},
+          {"|> duration(0.25) |> clip(2)", 0.25},
+          {"|> legato(\"x\")", 0.5}
+        ] do
+      assert %{ok: true} = Eval.eval("once s(\"bd\") #{controls}", "a.exs", 0, 1)
+      assert_in_delta next(conn)["dur"], dur, 1.0e-6, controls
+    end
+
+    now = System.os_time(:microsecond) / 1_000_000
+    assert %{ok: true} = Eval.eval(~S'once s("bd") |> nudge(5)', "a.exs", 0, 1)
+    assert_in_delta next(conn)["time"] - now, 5.1, 0.5
+  end
+
+  test "color never reaches SuperDirt" do
+    assert Clock.dirt_args(%{s: "bd", color: "red"}, 1.0, 0.0, 1.0) |> Enum.member?("color") ==
+             false
+
+    assert [%{value: %{color: "#f00"}}] = Ebb.Controls.colour("#f00") |> Pattern.first_cycle()
   end
 
   @tag server: [server_token: "secret"]
