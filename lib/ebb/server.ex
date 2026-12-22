@@ -262,7 +262,7 @@ defmodule Ebb.Server do
     do: {:ok, %{slots: clock |> Clock.slots() |> Map.keys() |> Enum.map(&slot_name/1)}}
 
   defp op("functions", _req, _clock),
-    do: {:ok, %{functions: Tree.functions() |> Map.keys() |> Enum.sort()}}
+    do: {:ok, %{functions: Tree.names()}}
 
   defp op(op, _req, _clock) when is_binary(op) do
     known =

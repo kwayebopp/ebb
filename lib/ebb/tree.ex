@@ -40,7 +40,7 @@ defmodule Ebb.Tree do
   is reachable, strings never become atoms, and no code is evaluated.
   """
 
-  alias Ebb.{Controls, Extras, Fraction, Pattern}
+  alias Ebb.{Controls, Extras, Fraction, Pattern, Sampling, Signals, Structure, Tonal}
 
   @max_depth 64
   @max_nodes 10_000
@@ -69,8 +69,48 @@ defmodule Ebb.Tree do
     "fix" => [1],
     "unfix" => [1],
     "contrast" => [1, 2],
-    "ghost_with" => [1]
+    "ghost_with" => [1],
+    "apply_" => [0],
+    "apply_n" => [1],
+    "inside" => [1],
+    "outside" => [1],
+    "chunk" => [1],
+    "slow_chunk" => [1],
+    "chunk_back" => [1],
+    "fast_chunk" => [1],
+    "ply_with" => [1],
+    "within" => [2],
+    "always" => [0],
+    "never" => [0]
   }
+
+  # Other names for Ebb's functions: Kernel clashes (round_) and Tidal's
+  # run-together spellings.
+  @aliases %{
+    "round" => "round_",
+    "floor" => "floor_",
+    "ceil" => "ceil_",
+    "div" => "div_",
+    "and" => "and_",
+    "or" => "or_",
+    "apply" => "apply_",
+    "when" => "when_",
+    "chunkback" => "chunk_back",
+    "fastchunk" => "fast_chunk",
+    "slowchunk" => "slow_chunk",
+    "fastgap" => "fast_gap",
+    "iterback" => "iter_back",
+    "juxby" => "jux_by",
+    "euclidrot" => "euclid_rot",
+    "stepearly" => "step_early",
+    "steplate" => "step_late",
+    "pm" => "polymeter",
+    "pr" => "stack",
+    "polyrhythm" => "stack"
+  }
+
+  # Arguments that are maps of names to patterns.
+  @map_args %{"inhabit" => [0]}
 
   # Arguments that stay plain strings instead of mini-notation.
   @literal_args %{"cf" => [0], "ci" => [0], "cs" => [0, 1], "cp" => [0]}
@@ -88,7 +128,7 @@ defmodule Ebb.Tree do
     set_steps sort_haps split_queries has_steps? bjorklund time_to_rand
     choose_in_with echo_with stut_with control controls_match? signal steady
     sound_value note_value did_you_mean onsets_only discrete_only defragment_haps
-    remove_nils __info__ module_info)
+    remove_nils __info__ module_info chord chord_names scale_names to_notes)
 
   @doc "Builds the pattern for `tree`, or `{:error, message}`."
   def build(tree) do
@@ -99,15 +139,18 @@ defmodule Ebb.Tree do
     e -> {:error, "tree: " <> Exception.message(e)}
   end
 
+  @doc "Every name a tree may call, aliases included, sorted."
+  def names, do: (Map.keys(functions()) ++ Map.keys(@aliases)) |> Enum.uniq() |> Enum.sort()
+
   @doc "The names a tree may call, with the arities each accepts (pattern included)."
   def functions do
     case :persistent_term.get({__MODULE__, :functions}, nil) do
       nil ->
         table =
-          for mod <- [Pattern, Extras, Controls],
+          for mod <- [Pattern, Extras, Signals, Structure, Tonal, Sampling, Controls],
               {fun, arity} <- mod.__info__(:functions),
               name = Atom.to_string(fun),
-              name =~ ~r/^[a-z][a-z0-9_]*\??$/,
+              name =~ ~r/^[a-z][a-zA-Z0-9_]*\??$/,
               name not in @deny,
               reduce: %{} do
             acc -> Map.update(acc, name, [{mod, fun, arity}], &(&1 ++ [{mod, fun, arity}]))
@@ -140,6 +183,7 @@ defmodule Ebb.Tree do
   # element as an argument; any other function takes the last element as
   # its pattern, in Tidal's order.
   defp call(name, args) do
+    name = Map.get(@aliases, name, name)
     k = length(args)
     choices = Map.get(functions(), name) || unknown!(name)
     fun_args = {name, Map.get(@fun_args, name, [])}
@@ -179,7 +223,10 @@ defmodule Ebb.Tree do
   defp constructors do
     ~w(pure silence gap nothing stack cat slowcat fastcat seq sequence stepcat timecat
         polymeter rand_cat choose_cycles cycle_choose run irand rand saw isaw sine cosine
-        square tri time cf ci cs cp)
+        square tri time cf ci cs cp sine2 cosine2 saw2 isaw2 isquare square2 isquare2 tri2
+        itri itri2 rand2 brand brand_by perlin randrun choose wchoose wchoose_cycles wrandcat
+        randcat stack_left stack_right stack_center stack_centre stepalt polymeter_steps
+        arrange)
   end
 
   defp apply_call({mod, fun, _}, args) do
@@ -196,9 +243,17 @@ defmodule Ebb.Tree do
 
   defp arg({tree, i}, {name, fun_args}) do
     cond do
-      i in fun_args -> function(tree)
-      is_binary(tree) and i in Map.get(@literal_args, name, []) -> tree
-      true -> value(tree)
+      i in fun_args ->
+        function(tree)
+
+      is_map(tree) and i in Map.get(@map_args, name, []) ->
+        Map.new(tree, fn {k, v} -> {k, pattern(v)} end)
+
+      is_binary(tree) and i in Map.get(@literal_args, name, []) ->
+        tree
+
+      true ->
+        value(tree)
     end
   end
 
@@ -225,6 +280,7 @@ defmodule Ebb.Tree do
   defp function(%{"list" => items}) when is_list(items), do: Enum.map(items, &function/1)
 
   defp function([name | args]) when is_binary(name) do
+    name = Map.get(@aliases, name, name)
     k = length(args)
     choices = Map.get(functions(), name) || unknown!(name)
 

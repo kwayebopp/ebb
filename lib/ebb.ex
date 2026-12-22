@@ -24,6 +24,10 @@ defmodule Ebb do
       import Kernel, except: [struct: 2]
       import Ebb.Pattern
       import Ebb.Extras
+      import Ebb.Signals
+      import Ebb.Structure
+      import Ebb.Tonal
+      import Ebb.Sampling
       import Ebb.Controls
       import Ebb.Live
       import Ebb.Sigils

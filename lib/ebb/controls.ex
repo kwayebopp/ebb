@@ -23,12 +23,22 @@ defmodule Ebb.Controls do
 
   alias Ebb.Pattern
 
-  @numeric ~w(n note gain pan speed shape vowel cutoff resonance hcutoff hresonance
-    bandf bandq room size dry orbit legato sustain attack release hold crush coarse
-    delay delaytime delayfeedback lock accelerate unit squiz velocity amp channel
-    cut begin loop octave detune voice midinote freq djf leslie lrate lsize phaserrate
+  @numeric ~w(n note gain pan speed shape vowel cutoff resonance hcutoff hresonance bandf
+    bandq room size dry orbit legato sustain attack release hold crush coarse delay
+    delaytime delayfeedback lock accelerate unit squiz velocity amp channel cut
+    begin loop octave detune voice midinote freq djf leslie lrate lsize phaserrate
     phaserdepth tremolorate tremolodepth distort triode krush kcutoff ring ringf
-    ringdf octer octersub octersubsub waveloss binshift hbrick lbrick)a
+    ringdf octer octersub octersubsub waveloss binshift hbrick lbrick ccn ccv
+    clhatdecay comb ctranspose cutoffegint decay degree dur enhance expression
+    fadeInTime fadeTime frameRate frames fshift fshiftnote fshiftphase gate harmonic
+    hatgrain hours imag lagogo lclap lclaves lclhat lcrash lfo lfocutoffint lfodelay
+    lfoint lfopitchint lfoshape lfosync lhitom lkick llotom lophat lsnare midibend
+    midichan midicmd miditouch minutes modwheel mtranspose nudge octaveR offset
+    ophatdecay overgain overshape panorient panspan pansplay panwidth partials
+    pitch1 pitch2 pitch3 polyTouch portamento progNum rate real sagogo sclap sclaves
+    scram scrash seconds semitone slide smear songPtr stepsPerOctave stutterdepth
+    stuttertime sustainpedal timescale timescalewin tomdecay tsdelay uid val
+    vcfegint vcoegint xsdelay bank clip duration)a
 
   @aliases %{
     lpf: :cutoff,
@@ -40,7 +50,21 @@ defmodule Ebb.Controls do
     sz: :size,
     dt: :delaytime,
     dfb: :delayfeedback,
-    accel: :accelerate
+    accel: :accelerate,
+    ctf: :cutoff,
+    res: :resonance,
+    att: :attack,
+    rel: :release,
+    sus: :sustain,
+    dec: :decay,
+    vel: :velocity,
+    phasr: :phaserrate,
+    phasdp: :phaserdepth,
+    tremr: :tremolorate,
+    tremdp: :tremolodepth,
+    dist: :distort,
+    lpenv: :cutoffegint,
+    voi: :voice
   }
 
   for name <- @numeric, name not in [:n, :note] do
@@ -66,14 +90,25 @@ defmodule Ebb.Controls do
   def sound(pat, value), do: s(pat, value)
 
   @doc "Sample number or note (note names allowed)."
-  def n(value), do: value |> Pattern.reify() |> Pattern.fmap(&%{n: note_value(not_map!(:n, &1))})
+  def n(value), do: value |> notes(:n) |> Pattern.fmap(&%{n: &1})
   def n(pat, value), do: Pattern.set(pat, n(value))
 
   @doc "Note in semitones from c5 (note names allowed)."
-  def note(value),
-    do: value |> Pattern.reify() |> Pattern.fmap(&%{note: note_value(not_map!(:note, &1))})
+  def note(value), do: value |> notes(:note) |> Pattern.fmap(&%{note: &1})
 
   def note(pat, value), do: Pattern.set(pat, note(value))
+
+  # Note names become numbers, chord names ("c'maj") stacks of them.
+  defp notes(value, name),
+    do: value |> Pattern.reify() |> Pattern.fmap(&not_map!(name, &1)) |> Ebb.Tonal.to_notes()
+
+  @doc "Alias of `n/1`."
+  def number(value), do: n(value)
+  def number(pat, value), do: n(pat, value)
+
+  @doc "Alias of `note/1`."
+  def up(value), do: note(value)
+  def up(pat, value), do: note(pat, value)
 
   @doc "A generic control: `control(:cutoff, \"200 400\")`."
   def control(name, value) when is_atom(name),
@@ -89,7 +124,7 @@ defmodule Ebb.Controls do
 
   defp not_map!(_name, v), do: v
 
-  @known MapSet.new(@numeric ++ Map.keys(@aliases) ++ [:s, :sound])
+  @known MapSet.new(@numeric ++ Map.keys(@aliases) ++ [:s, :sound, :number, :up, :end])
 
   @doc """
   For a control name that isn't one of Ebb's, the known name it is most

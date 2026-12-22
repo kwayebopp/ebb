@@ -411,7 +411,18 @@ defmodule Ebb.Pattern do
     arity = length(args) + 1
 
     mod =
-      Enum.find([__MODULE__, Ebb.Extras, Ebb.Controls], &function_exported?(&1, name, arity))
+      Enum.find(
+        [
+          __MODULE__,
+          Ebb.Extras,
+          Ebb.Signals,
+          Ebb.Structure,
+          Ebb.Tonal,
+          Ebb.Sampling,
+          Ebb.Controls
+        ],
+        &(Code.ensure_loaded?(&1) and function_exported?(&1, name, arity))
+      )
 
     mod || raise ArgumentError, "unknown pattern function #{name}/#{arity}"
     apply(mod, name, [pat | args])
