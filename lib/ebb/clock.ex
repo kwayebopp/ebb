@@ -15,6 +15,12 @@ defmodule Ebb.Clock do
     * `:host`, `:port` - OSC target, default `"127.0.0.1"` and 57120
     * `:latency` - seconds added to every timestamp, default 0.2
     * `:tick` - seconds between ticks, default 0.05
+
+  Each slot remembers the patterns it played before (up to 8). If a
+  pattern raises while playing, say on a later cycle, the clock logs the
+  error and goes back to that slot's previous pattern, for the same span,
+  so only the broken slot changes and it keeps sounding. With no earlier
+  pattern left, the slot stops.
   """
 
   use GenServer
@@ -22,6 +28,8 @@ defmodule Ebb.Clock do
 
   alias Ebb.Fraction, as: F
   alias Ebb.{Hap, OSC, Pattern, State, TimeSpan}
+
+  @history 8
 
   # ---------------------------------------------------------------------
   # API
@@ -91,6 +99,7 @@ defmodule Ebb.Clock do
       latency_us: round(get.(:latency, 0.2) * 1_000_000),
       tick_us: tick_us,
       slots: %{},
+      history: %{},
       solo: [],
       ref_cycle: 0.0,
       ref_time: now,
@@ -104,12 +113,23 @@ defmodule Ebb.Clock do
   end
 
   @impl true
-  def handle_call({:play, slot, pat}, _from, st), do: {:reply, :ok, put_in(st.slots[slot], pat)}
+  def handle_call({:play, slot, pat}, _from, st) do
+    history =
+      case st.slots do
+        %{^slot => old} -> Enum.take([old | Map.get(st.history, slot, [])], @history)
+        _ -> Map.get(st.history, slot, [])
+      end
+
+    {:reply, :ok,
+     %{st | slots: Map.put(st.slots, slot, pat), history: Map.put(st.history, slot, history)}}
+  end
 
   def handle_call({:stop, slot}, _from, st),
-    do: {:reply, :ok, %{st | slots: Map.delete(st.slots, slot)}}
+    do:
+      {:reply, :ok,
+       %{st | slots: Map.delete(st.slots, slot), history: Map.delete(st.history, slot)}}
 
-  def handle_call(:hush, _from, st), do: {:reply, :ok, %{st | slots: %{}, solo: []}}
+  def handle_call(:hush, _from, st), do: {:reply, :ok, %{st | slots: %{}, history: %{}, solo: []}}
   def handle_call(:cps, _from, st), do: {:reply, st.cps, st}
   def handle_call(:cycle, _from, st), do: {:reply, cycle_at(st, now_us()), st}
   def handle_call({:solo, slots}, _from, st), do: {:reply, :ok, %{st | solo: slots}}
@@ -148,8 +168,8 @@ defmodule Ebb.Clock do
 
     if F.gt?(to, st.cursor) do
       span = TimeSpan.new(st.cursor, to)
-      slots = Enum.reduce(active(st), st.slots, &play_slot(&1, &2, span, st))
-      %{st | cursor: to, slots: slots}
+      st = Enum.reduce(active(st), st, fn {slot, pat}, st -> play_slot(slot, pat, span, st) end)
+      %{st | cursor: to}
     else
       st
     end
@@ -158,28 +178,58 @@ defmodule Ebb.Clock do
   defp active(%{solo: [], slots: slots}), do: Map.to_list(slots)
   defp active(%{solo: solo, slots: slots}), do: Enum.filter(slots, fn {k, _} -> k in solo end)
 
-  defp play_slot({slot, pat}, slots, span, st) do
-    pat
-    |> Pattern.query(State.new(span, %{cps: st.cps}))
-    |> Enum.filter(&Hap.has_onset?/1)
-    |> Enum.each(&send_hap(&1, st))
+  # Builds every packet before sending any, so a failure part-way through
+  # a span sends nothing and the fallback pattern can take the whole span.
+  defp play_slot(slot, pat, span, st) do
+    case packets(pat, span, st) do
+      {:ok, packets} ->
+        Enum.each(packets, &:gen_udp.send(st.socket, st.addr, st.port, &1))
+        st
 
-    slots
+      {:error, msg} ->
+        case Map.get(st.history, slot, []) do
+          [prev | older] ->
+            Logger.error("ebb: #{inspect(slot)} failed: #{msg}; back to its previous pattern")
+
+            st = %{
+              st
+              | slots: Map.put(st.slots, slot, prev),
+                history: Map.put(st.history, slot, older)
+            }
+
+            play_slot(slot, prev, span, st)
+
+          [] ->
+            Logger.error("ebb: #{inspect(slot)} stopped: #{msg}")
+            %{st | slots: Map.delete(st.slots, slot), history: Map.delete(st.history, slot)}
+        end
+    end
+  end
+
+  defp packets(pat, span, st) do
+    packets =
+      pat
+      |> Pattern.query(State.new(span, %{cps: st.cps}))
+      |> Enum.filter(&Hap.has_onset?/1)
+      |> Enum.map(&hap_packet(&1, st))
+
+    {:ok, packets}
   rescue
-    e ->
-      Logger.error("ebb: #{inspect(slot)} stopped: #{Exception.message(e)}")
-      Map.delete(slots, slot)
+    e -> {:error, Exception.message(e)}
   end
 
-  defp send_hap(hap, st) do
+  defp hap_packet(hap, st) do
     onset = F.to_float(hap.whole.begin)
-    send_at(hap, onset, round(time_at(st, onset)) + st.latency_us, st)
+    packet_at(hap, onset, round(time_at(st, onset)) + st.latency_us, st)
   end
 
-  defp send_at(hap, onset, time, st) do
+  defp send_at(hap, onset, time, st),
+    do: :gen_udp.send(st.socket, st.addr, st.port, packet_at(hap, onset, time, st))
+
+  defp packet_at(hap, onset, time, st) do
     delta = F.to_float(Hap.duration(hap)) / st.cps
     msg = OSC.message("/dirt/play", dirt_args(hap.value, st.cps, onset, delta))
-    :gen_udp.send(st.socket, st.addr, st.port, OSC.bundle(time, [msg]))
+    OSC.bundle(time, [msg])
   end
 
   @doc false

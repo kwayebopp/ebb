@@ -67,6 +67,62 @@ defmodule Ebb.LiveTest do
     assert Clock.slots().d1 |> first_cycle() |> hd() |> Map.get(:value) == "bd"
   end
 
+  # Plays "bomb" until `at` cycles, then raises: passes the cycle-0 check
+  # that d1 runs, but fails later while playing.
+  defp bomb_after(at) do
+    limit = Fraction.new(round(at * 1000), 1000)
+    ok = Pattern.reify("bomb")
+
+    Pattern.new(fn st ->
+      if Fraction.gte?(st.span.begin, limit), do: raise("boom"), else: Pattern.query(ok, st)
+    end)
+  end
+
+  # Waits for a packet whose sound is `s`, skipping others.
+  defp await_sound(l, s) do
+    {_, args} = recv_play(l)
+    if args["s"] == s, do: args, else: await_sound(l, s)
+  end
+
+  test "a pattern that fails while playing falls back to that slot's previous one", %{listener: l} do
+    d1("hh*4")
+    d2("cp")
+    d1(bomb_after(Clock.cycle() + 0.5))
+    assert Clock.slots().d1 |> first_cycle() |> hd() |> Map.get(:value) == "bomb"
+
+    log =
+      ExUnit.CaptureLog.capture_log(fn ->
+        Process.sleep(600)
+        drain(l)
+        assert await_sound(l, "hh")
+      end)
+
+    assert log =~ "ebb: :d1 failed: boom; back to its previous pattern"
+    assert Clock.slots().d1 |> first_cycle() |> hd() |> Map.get(:value) == "hh"
+    assert Clock.slots().d2 |> first_cycle() |> hd() |> Map.get(:value) == "cp"
+  end
+
+  test "a failing pattern with no earlier one stops its slot only" do
+    d2("cp")
+    d1(bomb_after(Clock.cycle() + 0.25))
+
+    log = ExUnit.CaptureLog.capture_log(fn -> Process.sleep(500) end)
+
+    assert log =~ "ebb: :d1 stopped: boom"
+    assert Map.keys(Clock.slots()) == [:d2]
+  end
+
+  test "stop forgets a slot's history" do
+    d1("hh")
+    stop(:d1)
+    d1(bomb_after(Clock.cycle() + 0.25))
+
+    log = ExUnit.CaptureLog.capture_log(fn -> Process.sleep(500) end)
+
+    assert log =~ "ebb: :d1 stopped: boom"
+    refute Map.has_key?(Clock.slots(), :d1)
+  end
+
   test "once plays one cycle immediately", %{listener: l} do
     before = System.os_time(:microsecond)
     assert once(s("cp sn")) == :ok

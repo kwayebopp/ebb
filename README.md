@@ -59,8 +59,17 @@ errors show the column and mark the spot with `‸`:
 
 ```
 ebb: :d2 not changed: mini: expected ")" but the pattern ended at column 7: bd(3,8‸
-``` If a pattern raises
-while it plays, its slot is dropped and the error is logged.
+```
+
+If a pattern passes that check but raises later while it plays (say only on
+cycle 12), the clock logs the error and puts that slot back on its previous
+pattern, for the same stretch of time, so only the broken slot changes and it
+keeps sounding. Each slot remembers its last 8 patterns; with none left, the
+slot stops. Other slots are never touched. `stop` and `hush` clear the history.
+
+```
+ebb: :d1 failed: boom; back to its previous pattern
+```
 
 ### Write less
 
