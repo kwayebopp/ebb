@@ -130,7 +130,8 @@ defmodule Ebb.Structure do
       F.gte?(pos, a) and F.lt?(pos, b)
     end
 
-    stack([f.(filter_haps(pat, inside?)), filter_haps(pat, &(not inside?.(&1)))])
+    # As Tidal: f first, then keep what lands inside (so a fast f can't spill past b)
+    stack([filter_haps(f.(pat), inside?), filter_haps(pat, &(not inside?.(&1)))])
   end
 
   # -- chunks --------------------------------------------------------------------------
