@@ -89,6 +89,16 @@ defmodule Ebb.ParityTest do
                {0.5, 1}
              ]
 
+      assert "0 1 2 3" |> within_(0, 0.5, &fast(&1, 2)) |> vals() == [0, 1, 0, 1, 2, 3]
+      assert "0 1 2 3" |> within_(0.5, 1, &rev/1) |> vals() == [0, 1, 3, 2]
+      assert "0 1 2 3" |> within_split(0.25, 0.75, &add(&1, 10)) |> vals() == [0, 11, 12, 13]
+      # Strudel's: the end point is in, and a fast f spills past it
+      assert "0 1" |> within_split(0, 0.5, &fast(&1, 2)) |> vals() == [0, 1, 0, 1]
+
+      for name <- ["within_", "within_split"] do
+        assert {:ok, _} = Ebb.Tree.build([name, 0, 0.5, ["fast", 2], "0 1 2 3"]), name
+      end
+
       assert "1" |> ply_with(3, &add(&1, 1)) |> vals() == [1, 2, 3]
       assert s("bd") |> hurry(2) |> vals() == [%{s: "bd", speed: 2}, %{s: "bd", speed: 2}]
 

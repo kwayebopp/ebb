@@ -326,6 +326,8 @@ chain with `|>`. Most arguments accept patterns.
 
 - **Time:** `inside`, `outside`, `linger`, `brak`, `press`, `press_by`,
   `beat`, `swing`, `swing_by`, `hurry`, `sparsity`, `within(a, b, f)`
+  (Tidal's), `within_` (Tidal's `within'`, zoomed in) and `within_split`
+  (Strudel's)
 - **Chunks and repeats:** `chunk`/`slow_chunk`, `chunk_back`, `fast_chunk`,
   `ply_with`, `apply_`, `apply_n`, `bypass`
 - **Restarting:** `restart`, `reset` (and `_all`), `ribbon`/`rib`

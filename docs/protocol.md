@@ -91,3 +91,14 @@ Lists of lists nest `{"list": ...}`: `["arrange", {"list": [{"list": [4, "bd*2"]
 trees: `["inhabit", {"a": ["s", "bd*2"], "b": "sd"}, "a b"]`. Only pattern functions can be called: no code
 is evaluated and strings never become atoms. A tree may be at most 64 deep
 and 10000 nodes.
+
+## Tidal vs Strudel
+
+Where Tidal and Strudel define a function differently, the plain name
+follows Tidal, and another name gives Strudel's version. A Strudel-style
+client should send the Strudel name for its users' function.
+
+| Function | Tidal's version | Strudel's version | Other |
+|---|---|---|---|
+| `within` | `within`: `f` runs on the whole pattern, then only events starting in `[a, b)` are kept | `within_split`: events starting in `[a, b]` are picked, then `f` runs on just those (a fast `f` can spill past `b`) | `within_`: Tidal's `within'`, zooms into the window, applies `f`, squeezes it back |
+| `arp` | mode names (`"up"`, `"converge"` ...) | indices (`"0 2 1"`) | both work under `arp` |
