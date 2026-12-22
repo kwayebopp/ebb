@@ -205,22 +205,11 @@ echo 'd1 s("bd*2 sd")' | bin/ebb-eval --source set.exs --line 6 --gen 3
 - All options are optional. `--source` names the code in error messages,
   `--line` is the 0-based line the code starts on, and `--gen` is a number
   of your own, returned in the reply.
-- Every reply has the same fields, and Plink's `plink --listen` uses the
-  same ones:
-
-  | field | meaning |
-  |---|---|
-  | `ok` | whether it ran without errors |
-  | `slots` | the slots it played, also when something failed later on |
-  | `value` | the last value, cut at 2000 characters; `null` after an error |
-  | `output` | what the code printed, cut at 10000 characters |
-  | `gen` | the `--gen` you gave, or `null` |
-  | `error` | every error as text, with 1-based lines, or `null` |
-  | `errors` | a list of `{"slot", "line", "message"}`; `line` is 0-based |
-
-  Text that was cut ends with `…`. In `errors`, `slot` is `null` for an error
-  outside a slot, and `line` is `null` when it isn't known. For `p` and `once`
-  it is the line their statement starts on.
+- Every reply has all of these fields. Plink's `plink --listen` replies the
+  same way, and
+  [its docs](https://github.com/kwayebopp/plink/blob/main/docs/listen.md#evaluating)
+  describe the fields for both projects. For `p` and `once`, the line of an
+  error is where their statement starts.
 - A pattern that is rejected (its slot keeps the old one) doesn't stop the
   code after it. Any other error does.
 - It exits 0 if the code worked and 1 if it failed. It exits 2, with a
