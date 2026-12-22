@@ -23,6 +23,7 @@ defmodule Ebb do
     quote do
       import Kernel, except: [struct: 2]
       import Ebb.Pattern
+      import Ebb.Extras
       import Ebb.Controls
       import Ebb.Live
       import Ebb.Sigils

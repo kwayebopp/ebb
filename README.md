@@ -237,6 +237,26 @@ chain with `|>`. Most arguments accept patterns.
 - **Querying:** `query_arc(pat, 0, 1)`, `first_cycle(pat)`. In iex, `inspect`
   shows the first cycle's onsets.
 
+`Ebb.Extras` adds functions that need controls or that only Tidal has:
+
+- **Echoes:** `echo(times, time, feedback)`, `stut(times, feedback, time)`,
+  `echo_with(times, time, fn p, i -> ... end)`
+- **Ghost notes:** `ghost`, `ghost_by(t)`, `ghost_with(t, f)`
+- **Rearranging:** `bite(n, indices)`, `chew(n, indices)` (bite plus speed),
+  `rot(n)`, `rolled`/`rolled_by(t)` (strums chords)
+- **Selective:** `fix(match, f)`, `unfix(match, f)`, `contrast(match, f, g)`,
+  where `match` is a control map such as `%{s: "sn"}` or a pattern of them.
+  The matcher comes first, unlike Tidal: `fix(%{s: "sn"}, speed: 2)`.
+- **Switching:** `sew(bools, other)` and `stitch(bools, other)`; Tidal's
+  `sew bools a b` is `a |> sew(bools, b)`. `inv` flips booleans.
+- **Numbers:** `quantise(n)` (halves round to even, as in Tidal), `qfloor(n)`,
+  `qceil(n)`
+- **Euclid, Tidal style:** `euclid_off`/`eoff(pulses, steps, rot)` shifts
+  left, unlike Strudel's `euclid_rot`; `euclid_full(pulses, steps, other)`
+  fills the gaps with `other`.
+- **Random cycles:** `some_cycles`/`somecycles`, `some_cycles_by`,
+  `choose_cycles`/`cycle_choose`
+
 `Ebb.Controls` has `s`/`sound`, `n`, `note`, `gain`, `pan`, `speed`,
 `cutoff`/`lpf`, `resonance`, `hcutoff`/`hpf`, `room`, `size`, `orbit`, `legato`,
 `shape`, `crush`, `delay`, and many more SuperDirt parameters. For anything
