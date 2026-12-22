@@ -1,3 +1,11 @@
+# This file is part of Ebb, an Elixir port of the Strudel / TidalCycles pattern language.
+# Ported from Strudel <https://codeberg.org/uzu/strudel> (packages/pattern, packages/mini),
+# (C) Strudel contributors, and TidalCycles <https://codeberg.org/uzu/tidal>, (C) Tidal contributors.
+#
+# Ebb is free software: you can redistribute it and/or modify it under the terms of the
+# GNU Affero General Public License as published by the Free Software Foundation, either
+# version 3 of the License, or (at your option) any later version. See LICENSE.
+
 defmodule Ebb.Fraction do
   @moduledoc """
   Exact rational numbers, used for pattern time.
@@ -23,6 +31,7 @@ defmodule Ebb.Fraction do
   def new(%__MODULE__{} = f), do: f
   def new(n) when is_integer(n), do: %__MODULE__{n: n, d: 1}
   def new(x) when is_float(x), do: from_float(x)
+  def new(other), do: raise(ArgumentError, "expected a number, got #{inspect(other)}")
 
   @spec new(integer(), integer()) :: t()
   def new(_n, 0), do: raise(ArithmeticError, "fraction with zero denominator")

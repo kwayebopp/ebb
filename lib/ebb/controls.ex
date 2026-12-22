@@ -1,3 +1,11 @@
+# This file is part of Ebb, an Elixir port of the Strudel / TidalCycles pattern language.
+# Ported from Strudel <https://codeberg.org/uzu/strudel> (packages/pattern, packages/mini),
+# (C) Strudel contributors, and TidalCycles <https://codeberg.org/uzu/tidal>, (C) Tidal contributors.
+#
+# Ebb is free software: you can redistribute it and/or modify it under the terms of the
+# GNU Affero General Public License as published by the Free Software Foundation, either
+# version 3 of the License, or (at your option) any later version. See LICENSE.
+
 defmodule Ebb.Controls do
   @moduledoc """
   Control functions build patterns of control maps, the values sent to
@@ -48,24 +56,67 @@ defmodule Ebb.Controls do
   end
 
   @doc "Sample name, `\"bd:3\"` sets `n` too."
-  def s(value), do: value |> Pattern.reify() |> Pattern.fmap(&sound_value/1)
+  def s(value), do: value |> Pattern.reify() |> Pattern.fmap(&sound_value(not_map!(:s, &1)))
   def s(pat, value), do: Pattern.set(pat, s(value))
 
   @doc "Alias of `s/1`."
-  def sound(value), do: s(value)
+  def sound(value),
+    do: value |> Pattern.reify() |> Pattern.fmap(&sound_value(not_map!(:sound, &1)))
+
   def sound(pat, value), do: s(pat, value)
 
   @doc "Sample number or note (note names allowed)."
-  def n(value), do: value |> Pattern.reify() |> Pattern.fmap(&%{n: note_value(&1)})
+  def n(value), do: value |> Pattern.reify() |> Pattern.fmap(&%{n: note_value(not_map!(:n, &1))})
   def n(pat, value), do: Pattern.set(pat, n(value))
 
   @doc "Note in semitones from c5 (note names allowed)."
-  def note(value), do: value |> Pattern.reify() |> Pattern.fmap(&%{note: note_value(&1)})
+  def note(value),
+    do: value |> Pattern.reify() |> Pattern.fmap(&%{note: note_value(not_map!(:note, &1))})
+
   def note(pat, value), do: Pattern.set(pat, note(value))
 
   @doc "A generic control: `control(:cutoff, \"200 400\")`."
   def control(name, value) when is_atom(name),
     do: value |> Pattern.reify() |> Pattern.fmap(&%{name => &1})
+
+  # `s("hh*8" |> gain(0.8))`: the controls ended up inside the argument.
+  defp not_map!(name, %{} = map) do
+    raise ArgumentError,
+          "#{name}(...) got a control map #{inspect(map)} instead of " <>
+            "#{if name in [:s, :sound], do: "sound names", else: "numbers or note names"}; " <>
+            "check the parentheses"
+  end
+
+  defp not_map!(_name, v), do: v
+
+  @known MapSet.new(@numeric ++ Map.keys(@aliases) ++ [:s, :sound])
+
+  @doc """
+  For a control name that isn't one of Ebb's, the known name it is most
+  likely a typo of, or `nil` when none is close, so custom synth
+  parameters such as `:wobble` stay quiet.
+
+      iex> Ebb.Controls.did_you_mean(:gian)
+      :gain
+      iex> Ebb.Controls.did_you_mean(:wobble)
+      nil
+  """
+  def did_you_mean(name) when is_atom(name) do
+    if MapSet.member?(@known, name) do
+      nil
+    else
+      str = Atom.to_string(name)
+
+      {best, score} =
+        @known
+        |> Enum.map(&{&1, String.jaro_distance(str, Atom.to_string(&1))})
+        |> Enum.max_by(&elem(&1, 1))
+
+      if score >= 0.8, do: best
+    end
+  end
+
+  def did_you_mean(_), do: nil
 
   @doc false
   def sound_value(%{} = map), do: map

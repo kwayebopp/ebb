@@ -1,3 +1,11 @@
+# This file is part of Ebb, an Elixir port of the Strudel / TidalCycles pattern language.
+# Ported from Strudel <https://codeberg.org/uzu/strudel> (packages/pattern, packages/mini),
+# (C) Strudel contributors, and TidalCycles <https://codeberg.org/uzu/tidal>, (C) Tidal contributors.
+#
+# Ebb is free software: you can redistribute it and/or modify it under the terms of the
+# GNU Affero General Public License as published by the Free Software Foundation, either
+# version 3 of the License, or (at your option) any later version. See LICENSE.
+
 defmodule Ebb.TimeSpan do
   @moduledoc """
   A span of time `[begin, end)` measured in cycles, with exact fractions.

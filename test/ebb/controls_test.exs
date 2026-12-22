@@ -31,6 +31,33 @@ defmodule Ebb.ControlsTest do
     assert values(control(:foo, "1")) == [%{foo: 1}]
   end
 
+  test "s, n and note given a control map name the likely misplaced parenthesis" do
+    for {f, what} <- [
+          {&s/1, "sound names"},
+          {&n/1, "numbers or note names"},
+          {&note/1, "numbers or note names"}
+        ] do
+      e = assert_raise ArgumentError, fn -> values(f.("hh*2" |> gain(0.8))) end
+
+      assert e.message =~
+               "got a control map %{gain: 0.8} instead of #{what}; check the parentheses"
+    end
+  end
+
+  test "a pattern whose own values are control maps still plays" do
+    assert Ebb.Clock.dirt_args(%{s: "bd", gain: 0.8}, 1.0, 0.0, 1.0)
+           |> Enum.chunk_every(2)
+           |> Map.new(&List.to_tuple/1)
+           |> Map.take(["s", "gain"]) == %{"s" => "bd", "gain" => 0.8}
+  end
+
+  test "non-number factors fail with a clear message" do
+    for f <- [&fast/2, &slow/2, &ply/2] do
+      e = assert_raise ArgumentError, fn -> values(f.("bd sd", "x")) end
+      assert e.message == ~s|expected a number, got "x"|
+    end
+  end
+
   test "add on control maps" do
     assert values(n("0 2") |> add(n(12))) == [%{n: 12}, %{n: 14}]
   end

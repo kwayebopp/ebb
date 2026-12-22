@@ -112,6 +112,28 @@ defmodule Ebb.LiveTest do
     assert Map.keys(Clock.slots()) == [:d2]
   end
 
+  test "a misspelled control warns once per slot, with a suggestion", %{listener: l} do
+    log =
+      ExUnit.CaptureLog.capture_log(fn ->
+        d1(s("bd*4") |> set(control(:gian, 1)) |> set(control(:wobble, 2)))
+        await_sound(l, "bd")
+        Process.sleep(700)
+      end)
+
+    assert log =~ "ebb: :d1 warning: unknown control :gian (did you mean :gain?)"
+    assert length(String.split(log, "unknown control :gian")) == 2
+    refute log =~ "wobble"
+
+    # playing the slot again clears the list, so the warning comes back
+    log =
+      ExUnit.CaptureLog.capture_log(fn ->
+        d1(s("bd") |> set(control(:gian, 1)))
+        Process.sleep(300)
+      end)
+
+    assert log =~ "unknown control :gian"
+  end
+
   test "stop forgets a slot's history" do
     d1("hh")
     stop(:d1)

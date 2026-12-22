@@ -1,3 +1,11 @@
+# This file is part of Ebb, an Elixir port of the Strudel / TidalCycles pattern language.
+# Ported from Strudel <https://codeberg.org/uzu/strudel> (packages/pattern, packages/mini),
+# (C) Strudel contributors, and TidalCycles <https://codeberg.org/uzu/tidal>, (C) Tidal contributors.
+#
+# Ebb is free software: you can redistribute it and/or modify it under the terms of the
+# GNU Affero General Public License as published by the Free Software Foundation, either
+# version 3 of the License, or (at your option) any later version. See LICENSE.
+
 defmodule Ebb.Clock do
   @moduledoc """
   The scheduler. A GenServer that ticks every `tick` seconds, queries the
@@ -100,6 +108,7 @@ defmodule Ebb.Clock do
       tick_us: tick_us,
       slots: %{},
       history: %{},
+      warned: MapSet.new(),
       solo: [],
       ref_cycle: 0.0,
       ref_time: now,
@@ -121,15 +130,27 @@ defmodule Ebb.Clock do
       end
 
     {:reply, :ok,
-     %{st | slots: Map.put(st.slots, slot, pat), history: Map.put(st.history, slot, history)}}
+     %{
+       st
+       | slots: Map.put(st.slots, slot, pat),
+         history: Map.put(st.history, slot, history),
+         warned: forget_warnings(st.warned, slot)
+     }}
   end
 
-  def handle_call({:stop, slot}, _from, st),
-    do:
-      {:reply, :ok,
-       %{st | slots: Map.delete(st.slots, slot), history: Map.delete(st.history, slot)}}
+  def handle_call({:stop, slot}, _from, st) do
+    {:reply, :ok,
+     %{
+       st
+       | slots: Map.delete(st.slots, slot),
+         history: Map.delete(st.history, slot),
+         warned: forget_warnings(st.warned, slot)
+     }}
+  end
 
-  def handle_call(:hush, _from, st), do: {:reply, :ok, %{st | slots: %{}, history: %{}, solo: []}}
+  def handle_call(:hush, _from, st),
+    do: {:reply, :ok, %{st | slots: %{}, history: %{}, warned: MapSet.new(), solo: []}}
+
   def handle_call(:cps, _from, st), do: {:reply, st.cps, st}
   def handle_call(:cycle, _from, st), do: {:reply, cycle_at(st, now_us()), st}
   def handle_call({:solo, slots}, _from, st), do: {:reply, :ok, %{st | solo: slots}}
@@ -182,9 +203,9 @@ defmodule Ebb.Clock do
   # a span sends nothing and the fallback pattern can take the whole span.
   defp play_slot(slot, pat, span, st) do
     case packets(pat, span, st) do
-      {:ok, packets} ->
+      {:ok, packets, keys} ->
         Enum.each(packets, &:gen_udp.send(st.socket, st.addr, st.port, &1))
-        st
+        warn_unknown(slot, keys, st)
 
       {:error, msg} ->
         case Map.get(st.history, slot, []) do
@@ -207,16 +228,37 @@ defmodule Ebb.Clock do
   end
 
   defp packets(pat, span, st) do
-    packets =
+    haps =
       pat
       |> Pattern.query(State.new(span, %{cps: st.cps}))
       |> Enum.filter(&Hap.has_onset?/1)
-      |> Enum.map(&hap_packet(&1, st))
 
-    {:ok, packets}
+    keys = for %Hap{value: %{} = v} <- haps, k <- Map.keys(v), uniq: true, do: k
+    {:ok, Enum.map(haps, &hap_packet(&1, st)), keys}
   rescue
     e -> {:error, Exception.message(e)}
   end
+
+  # A typo such as `gian` would otherwise be ignored by SuperDirt without a
+  # word. Warn once per slot and name, only when a known control is close.
+  defp warn_unknown(slot, keys, st) do
+    Enum.reduce(keys, st, fn key, st ->
+      if MapSet.member?(st.warned, {slot, key}) do
+        st
+      else
+        if guess = Ebb.Controls.did_you_mean(key) do
+          Logger.warning(
+            "ebb: #{inspect(slot)} warning: unknown control #{inspect(key)} (did you mean #{inspect(guess)}?)"
+          )
+        end
+
+        %{st | warned: MapSet.put(st.warned, {slot, key})}
+      end
+    end)
+  end
+
+  defp forget_warnings(warned, slot),
+    do: MapSet.reject(warned, fn {s, _} -> s == slot end)
 
   defp hap_packet(hap, st) do
     onset = F.to_float(hap.whole.begin)

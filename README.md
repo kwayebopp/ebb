@@ -71,6 +71,25 @@ slot stops. Other slots are never touched. `stop` and `hush` clear the history.
 ebb: :d1 failed: boom; back to its previous pattern
 ```
 
+Some mistakes would otherwise make no sound and no message, so Ebb names them:
+
+- **A misspelled control** such as `control(:gian, 1)` or `|> set(%{gian: 1})` is
+  ignored by SuperDirt. The clock logs it once per slot, but only when a known
+  control is close, so custom synth parameters stay quiet. Playing the slot
+  again clears the list.
+
+  ```
+  ebb: :d1 warning: unknown control :gian (did you mean :gain?)
+  ```
+
+  Misspelled control *functions* (`|> gian(1)`) and `~m"..."gian` already fail
+  when the line compiles.
+- **Controls inside `s`, `n` or `note`**, as in `s("hh*8" |> gain(0.8))`, are
+  rejected with `s(...) got a control map %{gain: 0.8} instead of sound names;
+  check the parentheses`.
+- **A non-number** given to `fast`, `slow`, `ply` and the like is rejected with
+  `expected a number, got "x"`.
+
 ### Write less
 
 - **Strings are mini-notation** wherever a pattern is expected, arguments
@@ -146,6 +165,27 @@ for `/synced`. Quitting stops sclang and scsynth again.
 | `superdirt_timeout` | `60` | seconds to wait before giving up on the prompt (it keeps waiting in the background) |
 
 Booting takes about 15 to 30 seconds, mostly loading samples.
+
+### Troubleshooting
+
+- **No sound.** Check what holds the ports: `lsof -nP -iUDP:57120 -iUDP:57110`.
+  A leftover `sclang` on 57120 makes Ebb reuse it, and a leftover `scsynth` on
+  57110 stops a new server from booting. Quit them and start again.
+  SuperCollider plays through the default output unless `startup.scd` names a
+  device (`s.options.outDevice`).
+- **"late" warnings.** SuperCollider got the event after its play time.
+  - A few small ones: raise `latency` in `config/config.exs` (to 0.3, say).
+  - Bursts of up to several seconds: SuperCollider itself is stalling,
+    usually because the machine is short of memory or CPU, and samples paged
+    out to swap are slow to read back. Quit large apps, or load fewer sample
+    folders in `startup.scd`.
+- **"Buffer UGen: no buffer data".** A sample played before it had loaded.
+  Ebb waits for `/synced` when it boots SuperDirt, so this only happens with a
+  SuperDirt you started yourself: add `s.sync;` after `loadSoundFiles`.
+- **Slow boot.** Loading samples takes most of the time, and on macOS
+  Spotlight indexing the sample folders adds load. A folder whose name ends in
+  `.noindex` is skipped by Spotlight; a symlink at the old path keeps SuperDirt
+  working.
 
 ## Pattern library
 
@@ -233,6 +273,15 @@ functions (`take`, `drop`, `stepJoin`), `chunk`, `arp`, scales, and MIDI output.
 
 ## License
 
-AGPL-3.0-or-later, the same as Strudel and the Ruby port. The pattern
-semantics and the mini-notation grammar are adapted from Strudel and
-TidalCycles.
+Ebb ports the design and algorithms of **Strudel** (© Strudel contributors,
+AGPL-3.0-or-later) and **TidalCycles** (© Tidal contributors, GPL-3.0),
+including the pattern semantics and the mini-notation grammar. Many thanks to
+Alex McLean and everyone in the Tidal and Strudel communities.
+
+Ebb is free software under the **GNU Affero General Public License v3.0 or
+later**; see [LICENSE](LICENSE). Its sister Ruby port,
+[Plink](https://github.com/kwayebopp/plink), uses the same license.
+
+Why AGPL rather than Tidal's GPL v3? Much of Ebb is ported from Strudel, which
+is AGPL v3, so Ebb has to be AGPL v3 too. GPL v3 and AGPL v3 are written to be
+combined (section 13 of each), so this also respects Tidal's license.
