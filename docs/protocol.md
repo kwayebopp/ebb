@@ -30,6 +30,7 @@ A reply is `{"ok": true, ...}` or `{"error": "one line"}`.
 | `slots` | | `slots`: names; `cps`: the tempo |
 | `functions` | | `functions`: the names a tree may call |
 | `highlights` | `on`: `true` or `false`; `token` if one is set | `ok`; see [Highlights](#highlights) |
+| `notes` | the same | `ok`; see [Notes](#notes) |
 | `ping` | | `version`; `cps`: the tempo |
 
 Slots: `"d1"` to `"d16"` (or the numbers 1 to 16), or a name of letters,
@@ -87,6 +88,23 @@ each event it plays:
 - `"on": false`, or closing the connection, ends them. Other connections never
   get them. A client that falls behind misses some, and one that stops reading
   for a second is disconnected.
+
+## Notes
+
+For a piano roll or another display of what plays, send
+`{"op": "notes", "on": true}`. That connection then gets one of these for each
+event sent to SuperDirt, however it was played:
+
+```
+< {"event": "note", "slot": "d1", "time": 1766431200.25, "dur": 0.5, "s": "superpiano", "n": 3, "note": null, "color": null}
+```
+
+`slot`, `time`, `dur` and `color` are as in [Highlights](#highlights), and so
+are the rules for stopping and for slow clients. `s`, `n` and `note` are what
+SuperDirt gets, or `null`. For a synth, `n` is the pitch when `note` is `null`,
+in semitones from middle C; for samples it is the sample number. A chord is
+one message per note. `octave`, `speed` and other controls that change the
+pitch are not counted in.
 
 ## Pattern trees
 

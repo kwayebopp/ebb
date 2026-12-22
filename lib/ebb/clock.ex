@@ -395,7 +395,7 @@ defmodule Ebb.Clock do
   @impl true
   def handle_cast({:once, haps}, st) do
     start = now_us()
-    st = Map.put(st, :highlight, highlight?())
+    st = Map.put(st, :feeds, feeds())
 
     packets =
       guarded(fn ->
@@ -494,7 +494,7 @@ defmodule Ebb.Clock do
     ctx =
       st
       |> Map.take([:cps, :latency_us, :nudge_us, :controls, :ref_cycle, :ref_time])
-      |> Map.put(:highlight, highlight?())
+      |> Map.put(:feeds, feeds())
 
     funs = Map.new(pats, fn {slot, pat} -> {slot, fn -> packets(pat, span, ctx) end} end)
 
@@ -570,47 +570,69 @@ defmodule Ebb.Clock do
     end)
   end
 
-  # Each packet comes with its highlight, or nil.
+  # Each packet comes with what to tell the connections that asked, as
+  # `{feed, event}` pairs.
   defp send_packets(packets, slot, st) do
     Enum.each(packets, fn {packet, _} ->
       :gen_udp.send(st.socket, st.addr, st.port, packet)
     end)
 
-    highlights = for {_, %{} = highlight} <- packets, do: Map.put(highlight, :slot, slot)
-
-    if highlights != [] do
-      Registry.dispatch(Ebb.Events, :highlights, fn subs ->
-        for {pid, _} <- subs, do: send(pid, {:ebb_highlights, highlights})
+    packets
+    |> Enum.flat_map(&elem(&1, 1))
+    |> Enum.group_by(&elem(&1, 0), &Map.put(elem(&1, 1), :slot, slot))
+    |> Enum.each(fn {feed, events} ->
+      Registry.dispatch(Ebb.Events, feed, fn subs ->
+        for {pid, _} <- subs, do: send(pid, {:ebb_feed, events})
       end)
-    end
+    end)
   end
 
-  # Nothing is computed for highlights unless a connection asked for them.
-  defp highlight?,
-    do: Process.whereis(Ebb.Events) != nil and Registry.lookup(Ebb.Events, :highlights) != []
+  # The feeds someone listens to. Nothing is computed for the others.
+  defp feeds do
+    if Process.whereis(Ebb.Events),
+      do: Enum.filter([:highlights, :notes], &(Registry.lookup(Ebb.Events, &1) != [])),
+      else: []
+  end
 
-  # The words of evaluated code that made this event (see Ebb.Source). `time`
-  # is the packet's own, moved by `nudge` as SuperDirt moves the sound.
-  defp highlight(_hap, _time, %{highlight: false}), do: nil
+  defp feed_events(_hap, _time, %{feeds: []}), do: []
 
-  defp highlight(hap, time, st) do
+  # `time` is the packet's own, moved by `nudge` as SuperDirt moves the sound.
+  defp feed_events(hap, time, st) do
+    controls = Ebb.Controls.sound_value(hap.value)
+
+    common = %{
+      time: time / 1_000_000 + number(controls[:nudge], 0),
+      dur: seconds(hap, controls, st),
+      color: text(controls[:color])
+    }
+
+    for feed <- st.feeds,
+        event = feed_event(feed, hap, controls),
+        do: {feed, Map.merge(common, event)}
+  end
+
+  # The words of evaluated code that made this event (see Ebb.Source).
+  defp feed_event(:highlights, hap, _controls) do
     ranges =
       for {source, gen, line, from, to} <- Map.get(hap.context, :locations, []),
           uniq: true,
           do: [source, gen, line, from, to]
 
-    if ranges != [] do
-      controls = if is_map(hap.value), do: hap.value, else: %{}
-
-      %{
-        event: "highlight",
-        ranges: ranges,
-        time: time / 1_000_000 + number(controls[:nudge], 0),
-        dur: seconds(hap, controls, st),
-        color: controls[:color] && osc_value(controls[:color]) |> to_string()
-      }
-    end
+    if ranges != [], do: %{event: "highlight", ranges: ranges}
   end
+
+  # What sounds, as SuperDirt gets it.
+  defp feed_event(:notes, _hap, controls) do
+    %{
+      event: "note",
+      s: text(controls[:s]),
+      n: number(controls[:n], nil),
+      note: number(controls[:note], nil)
+    }
+  end
+
+  defp text(nil), do: nil
+  defp text(value), do: value |> osc_value() |> to_string()
 
   # How long the event sounds: `duration` (in cycles) replaces its own length,
   # and `clip` and `legato` scale it.
@@ -643,7 +665,7 @@ defmodule Ebb.Clock do
   defp packet_at(hap, onset, time, st) do
     delta = F.to_float(Hap.duration(hap)) / st.cps
     msg = OSC.message("/dirt/play", dirt_args(hap.value, st.cps, onset, delta))
-    {OSC.bundle(time, [msg]), highlight(hap, time, st)}
+    {OSC.bundle(time, [msg]), feed_events(hap, time, st)}
   end
 
   @doc false

@@ -167,7 +167,7 @@ defmodule Ebb.HighlightTest do
   defp eventually_ok(conn) do
     case next(conn) do
       %{"ok" => true} -> true
-      %{"event" => "highlight"} -> eventually_ok(conn)
+      %{"event" => _} -> eventually_ok(conn)
     end
   end
 
@@ -202,6 +202,46 @@ defmodule Ebb.HighlightTest do
     assert_in_delta next(conn)["time"] - now, 5.1, 0.5
   end
 
+  test "the note feed tells what plays, separately from highlights", %{port: port} do
+    [notes, lights] = [connect(port), connect(port)]
+    assert ask(notes, %{op: "notes", on: true, id: 2}) == %{"ok" => true, "id" => 2}
+    assert %{"ok" => true} = ask(lights, %{op: "highlights", on: true})
+
+    play = fn code, gen ->
+      assert %{ok: true} = Eval.eval(code, "a.exs", 0, gen)
+      note = next(notes)
+      assert Map.keys(note) |> Enum.sort() == ~w(color dur event n note s slot time)
+      note
+    end
+
+    assert %{"event" => "note", "slot" => nil, "s" => "bd", "n" => 3, "note" => nil, "dur" => 0.5} =
+             play.(~S'once s("bd:3")', nil)
+
+    assert {:error, :timeout} = next(lights, 100)
+
+    assert %{"s" => "superpiano", "n" => nil, "note" => -3, "color" => "red"} =
+             play.(~S'once note("a4") |> s("superpiano") |> color("red")', 1)
+
+    assert %{"event" => "highlight"} = next(lights)
+    assert %{"s" => nil, "n" => 0.5, "note" => nil} = play.(~S'once n(0.5)', nil)
+    # a bare string plays as a sound
+    assert %{"s" => "hh", "n" => nil} = play.(~S'once "hh"', nil)
+    # what isn't a number is null
+    assert %{"note" => nil} = play.(~S'once control(:note, "x") |> s("bd")', nil)
+
+    first = play.(~S'once n("[0,4,7]") |> s("superpiano")', nil)
+    assert Enum.sort([first["n"], next(notes)["n"], next(notes)["n"]]) == [0, 4, 7]
+
+    assert %{"ok" => true} = ask(notes, %{op: "play", slot: "d2", pattern: ["s", "cp"]})
+    assert %{"slot" => "d2", "s" => "cp"} = next(notes)
+    :ok = Clock.hush()
+    Process.sleep(200)
+    :ok = :gen_tcp.send(notes, ~s|{"op":"notes","on":false}\n|)
+    assert eventually_ok(notes)
+    assert %{ok: true} = Eval.eval(~S'once s("bd")', "a.exs", 0, 1)
+    assert {:error, :timeout} = next(notes, 200)
+  end
+
   test "color never reaches SuperDirt" do
     assert Clock.dirt_args(%{s: "bd", color: "red"}, 1.0, 0.0, 1.0) |> Enum.member?("color") ==
              false
@@ -214,7 +254,9 @@ defmodule Ebb.HighlightTest do
     conn = connect(port)
     assert %{"error" => _} = ask(conn, %{op: "highlights", on: true})
     assert %{"error" => _} = ask(conn, %{op: "highlights", on: true, token: "wrong"})
-    assert %{"ok" => true} = ask(conn, %{op: "highlights", on: true, token: "secret"})
+    assert %{"error" => _} = ask(conn, %{op: "notes", on: true, token: "wrong"})
+    assert %{"ok" => true} = ask(conn, %{op: "notes", on: true, token: "secret"})
+    assert %{"ok" => true} = ask(conn, %{op: "highlights", on: true})
   end
 
   test "a client that stops reading is dropped and the clock keeps time", %{port: port} do
