@@ -221,6 +221,9 @@ echo 'd1 s("bd*2 sd")' | bin/ebb-eval --source set.exs --line 6 --gen 3
   server, which sends each failure as a line of JSON: `nc 127.0.0.1 6013`
   (see [events](docs/protocol.md#events)).
 
+- To outline words as they sound, evaluate with `--gen` and ask the pattern
+  server for [highlights](docs/protocol.md#highlights).
+
 The node is `ebb@127.0.0.1`; set `EBB_NODE` for both scripts to change it. It
 accepts connections from this machine only, from programs that can read your
 `~/.erlang.cookie`. Inside a node you can call `eval_source/4` directly.

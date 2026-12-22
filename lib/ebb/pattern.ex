@@ -36,18 +36,20 @@ defmodule Ebb.Pattern do
   alias Ebb.Fraction, as: F
   alias Ebb.{Hap, State, TimeSpan}
 
-  defstruct [:query, steps: nil, pure: nil]
+  defstruct [:query, steps: nil, pure: nil, locations: []]
 
   @typedoc """
   `steps` is the number of steps per cycle, used by stepwise functions such
   as `pace/2` and `polymeter/1` (`nil` when unknown). `pure` is
   `{:ok, value}` for patterns made by `pure/1`, so patterned arguments
-  can skip joins when they are plain values.
+  can skip joins when they are plain values; `locations` are such a
+  pattern's mini-notation words, which that shortcut would otherwise lose.
   """
   @type t :: %__MODULE__{
           query: (State.t() -> [Hap.t()]),
           steps: F.t() | nil,
-          pure: {:ok, any()} | nil
+          pure: {:ok, any()} | nil,
+          locations: list()
         }
 
   @type patternable :: t() | String.t() | number() | list() | any()
@@ -139,6 +141,15 @@ defmodule Ebb.Pattern do
 
   def with_context(%__MODULE__{} = pat, f) do
     %{with_hap(pat, fn h -> %{h | context: f.(h.context)} end) | pure: pat.pure}
+  end
+
+  @doc false
+  # Adds mini-notation words to the ones that made each event.
+  def with_locations(pat, []), do: pat
+
+  def with_locations(pat, locs) do
+    located = with_context(pat, &Hap.combine_context(&1, %{locations: locs}))
+    if pat.pure, do: %{located | locations: pat.locations ++ locs}, else: located
   end
 
   def filter_haps(pat, test), do: with_haps(reify(pat), fn haps, _ -> Enum.filter(haps, test) end)
@@ -382,7 +393,9 @@ defmodule Ebb.Pattern do
 
     result =
       if Enum.all?(pats, &match?(%{pure: {:ok, _}}, &1)) do
-        fun.(pat, Enum.map(pats, fn %{pure: {:ok, v}} -> v end))
+        pat
+        |> fun.(Enum.map(pats, fn %{pure: {:ok, v}} -> v end))
+        |> with_locations(Enum.flat_map(pats, & &1.locations))
       else
         [first | rest] = pats
 

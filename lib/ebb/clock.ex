@@ -95,7 +95,7 @@ defmodule Ebb.Clock do
   defp limited(fun) do
     max_heap = Application.get_env(:ebb, :query_max_heap, 25_000_000)
 
-    case run_limited(%{check: fun}, @check_ms, max_heap) do
+    case run_limited(%{check: Ebb.Source.carry(fun)}, @check_ms, max_heap) do
       %{check: {:error, {:timeout, _}}} ->
         {:error, "took longer than #{@check_ms} ms to compute cycle 0; is the pattern too heavy?"}
 
@@ -395,6 +395,7 @@ defmodule Ebb.Clock do
   @impl true
   def handle_cast({:once, haps}, st) do
     start = now_us()
+    st = Map.put(st, :highlight, highlight?())
 
     packets =
       guarded(fn ->
@@ -406,7 +407,7 @@ defmodule Ebb.Clock do
 
     case packets do
       {:ok, packets} ->
-        Enum.each(packets, &:gen_udp.send(st.socket, st.addr, st.port, &1))
+        send_packets(packets, nil, st)
 
       {:error, msg} ->
         Logger.error("ebb: once failed: #{msg}")
@@ -490,7 +491,11 @@ defmodule Ebb.Clock do
   # sent, so a failure part-way through sends nothing and the fallback
   # pattern can take the whole span.
   defp query_slots(pats, span, st) do
-    ctx = Map.take(st, [:cps, :latency_us, :nudge_us, :controls, :ref_cycle, :ref_time])
+    ctx =
+      st
+      |> Map.take([:cps, :latency_us, :nudge_us, :controls, :ref_cycle, :ref_time])
+      |> Map.put(:highlight, highlight?())
+
     funs = Map.new(pats, fn {slot, pat} -> {slot, fn -> packets(pat, span, ctx) end} end)
 
     funs
@@ -508,7 +513,7 @@ defmodule Ebb.Clock do
   defp reason_message(msg), do: msg
 
   defp play_result(slot, {:ok, packets, keys}, _span, st) do
-    Enum.each(packets, &:gen_udp.send(st.socket, st.addr, st.port, &1))
+    send_packets(packets, slot, st)
     warn_unknown(slot, keys, st)
   end
 
@@ -565,6 +570,45 @@ defmodule Ebb.Clock do
     end)
   end
 
+  # Each packet comes with its highlight, or nil.
+  defp send_packets(packets, slot, st) do
+    Enum.each(packets, fn {packet, _} ->
+      :gen_udp.send(st.socket, st.addr, st.port, packet)
+    end)
+
+    highlights = for {_, %{} = highlight} <- packets, do: Map.put(highlight, :slot, slot)
+
+    if highlights != [] do
+      Registry.dispatch(Ebb.Events, :highlights, fn subs ->
+        for {pid, _} <- subs, do: send(pid, {:ebb_highlights, highlights})
+      end)
+    end
+  end
+
+  # Nothing is computed for highlights unless a connection asked for them.
+  defp highlight?,
+    do: Process.whereis(Ebb.Events) != nil and Registry.lookup(Ebb.Events, :highlights) != []
+
+  # The words of evaluated code that made this event (see Ebb.Source). `time`
+  # is the packet's own, so both name the moment the sound starts.
+  defp highlight(_hap, _time, _dur, %{highlight: false}), do: nil
+
+  defp highlight(hap, time, dur, _st) do
+    ranges =
+      for {source, gen, line, from, to} <- Map.get(hap.context, :locations, []),
+          uniq: true,
+          do: [source, gen, line, from, to]
+
+    color =
+      case hap.value do
+        %{color: color} when is_binary(color) -> color
+        _ -> nil
+      end
+
+    if ranges != [],
+      do: %{event: "highlight", ranges: ranges, time: time / 1_000_000, dur: dur, color: color}
+  end
+
   # Tells subscribers (Ebb.Server connections) what happened to a slot.
   defp publish(event) do
     if Process.whereis(Ebb.Events) do
@@ -585,7 +629,7 @@ defmodule Ebb.Clock do
   defp packet_at(hap, onset, time, st) do
     delta = F.to_float(Hap.duration(hap)) / st.cps
     msg = OSC.message("/dirt/play", dirt_args(hap.value, st.cps, onset, delta))
-    OSC.bundle(time, [msg])
+    {OSC.bundle(time, [msg]), highlight(hap, time, delta, st)}
   end
 
   @doc false

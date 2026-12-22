@@ -125,7 +125,8 @@ defmodule Ebb.Live do
 
   `source` names the code in error messages, `line` is the 0-based line of
   that source the code starts on, and `gen` is the editor's own number for
-  this evaluation, returned as given.
+  this evaluation, returned as given. With a `gen`, the words of the code's
+  strings can be highlighted as they sound (see docs/protocol.md).
 
       eval_source(~S|d1 s("bd sn")|, "dilla.exs", 6, 3)
       #=> %{ok: true, slots: ["d1"], value: ":ok", output: "", gen: 3,

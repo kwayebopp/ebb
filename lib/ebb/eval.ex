@@ -20,6 +20,7 @@ defmodule Ebb.Eval do
   """
 
   use GenServer
+  alias Ebb.Source
 
   @timeout 10_000
   @max_value 2_000
@@ -89,7 +90,7 @@ defmodule Ebb.Eval do
       spawn_monitor(fn ->
         Process.group_leader(self(), io)
         Process.put(__MODULE__, {server, ref, source, nil})
-        exit({ref, run(code, source, line, st)})
+        exit({ref, run(code, source, line, gen, st)})
       end)
 
     result =
@@ -135,12 +136,11 @@ defmodule Ebb.Eval do
     end
   end
 
-  defp run(code, source, line, st) do
+  defp run(code, source, line, gen, st) do
     {result, diagnostics} =
       Code.with_diagnostics(fn ->
         try do
-          opts = [file: source, line: line + 1, columns: true]
-          quoted = code |> Code.string_to_quoted!(opts) |> mark_lines(code, opts)
+          quoted = parse(code, source, line + 1, gen)
           env = %{st.env | file: source, line: line + 1}
           {value, binding, env} = Code.eval_quoted_with_env(quoted, st.binding, env)
           {:ok, inspect(value), binding, env}
@@ -158,22 +158,29 @@ defmodule Ebb.Eval do
     end
   end
 
-  # Records the line each top-level statement starts on before running it.
-  # Literals carry no line, so the lines come from a second parse that wraps
-  # each literal with its position; macros could not take the wrapped form.
-  defp mark_lines(quoted, code, opts) do
-    wrap = fn literal, meta -> {:ok, {:__block__, meta, [literal]}} end
-    located = Code.string_to_quoted!(code, [literal_encoder: wrap] ++ opts)
+  # Records the line each top-level statement starts on before running it, and,
+  # for an editor that numbers its evaluations, where the strings are.
+  defp parse(code, source, line, gen) do
+    opts = [file: source, line: line] ++ Source.parser_options()
 
-    {exprs, located} =
-      case {quoted, located} do
-        {{:__block__, _, exprs}, {:__block__, _, located}} -> {exprs, located}
-        _ -> {[quoted], [located]}
+    statements =
+      case Code.string_to_quoted!(code, opts) do
+        {:__block__, _, exprs} = block ->
+          if match?([literal] when not is_tuple(literal), exprs), do: [block], else: exprs
+
+        expr ->
+          [expr]
       end
 
     marked =
-      for {expr, at} <- Enum.zip(exprs, located),
-          do: [quote(do: Ebb.Eval.at(unquote(first_line(at)))), expr]
+      for statement <- statements do
+        expr = Source.unwrap(statement)
+
+        expr =
+          if gen, do: Source.track(expr, code, source, line, gen), else: Source.plain(expr)
+
+        [quote(do: Ebb.Eval.at(unquote(first_line(statement)))), expr]
+      end
 
     {:__block__, [], Enum.concat(marked)}
   end

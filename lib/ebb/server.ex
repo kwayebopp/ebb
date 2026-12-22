@@ -34,6 +34,7 @@ defmodule Ebb.Server do
   | `query` | `pattern`, optional `from`, `to` | the events, as JSON, without playing them |
   | `slots` | | the playing slots, and `cps` |
   | `functions` | | the names a tree may call |
+  | `highlights` | `on`: true or false | sends this connection a `highlight` event as each word of evaluated code sounds |
   | `ping` | | `{"ok": true, "version": ..., "cps": ...}` |
 
   Every request may carry an `id`, which its reply repeats. Ebb also
@@ -54,6 +55,10 @@ defmodule Ebb.Server do
 
   @max_line 65_536
   @max_named 64
+  # ms a write to a client may block before the connection is closed
+  @send_timeout 1000
+  # highlight messages a client may be behind before they are skipped
+  @max_waiting 10
   # Literal atoms, so they exist whenever this module is loaded.
   @dslots Map.new(1..16, &{"d#{&1}", :"d#{&1}"})
 
@@ -77,7 +82,16 @@ defmodule Ebb.Server do
         :ignore
 
       true ->
-        listen = [:binary, packet: :line, active: false, reuseaddr: true, ip: ip]
+        listen = [
+          :binary,
+          packet: :line,
+          active: false,
+          reuseaddr: true,
+          ip: ip,
+          # a client that stops reading is dropped, not waited for
+          send_timeout: @send_timeout,
+          send_timeout_close: true
+        ]
 
         case :gen_tcp.listen(port, listen) do
           {:ok, sock} ->
@@ -131,8 +145,16 @@ defmodule Ebb.Server do
         loop(client, st)
 
       {:ebb_event, event} ->
-        if st.authed, do: reply(client, Map.update!(event, :slot, &slot_name/1))
-        loop(client, st)
+        sent = if st.authed, do: reply(client, Map.update!(event, :slot, &slot_name/1)), else: :ok
+        if sent == :ok, do: loop(client, st), else: :gen_tcp.close(client)
+
+      {:ebb_highlights, highlights} ->
+        # A client that falls behind loses highlights rather than getting them late
+        {:message_queue_len, waiting} = Process.info(self(), :message_queue_len)
+
+        if waiting > @max_waiting or send_highlights(client, highlights) == :ok,
+          do: loop(client, st),
+          else: :gen_tcp.close(client)
 
       {:tcp_error, ^client, reason} ->
         reply(client, %{error: "connection error: #{inspect(reason)}"})
@@ -144,6 +166,13 @@ defmodule Ebb.Server do
       _ ->
         loop(client, st)
     end
+  end
+
+  defp send_highlights(client, highlights) do
+    lines =
+      Enum.map(highlights, &[JSON.encode!(Map.update!(&1, :slot, fn s -> slot_name(s) end)), ?\n])
+
+    :gen_tcp.send(client, lines)
   end
 
   # Line mode hands over a line longer than the buffer in pieces, the last
@@ -186,6 +215,13 @@ defmodule Ebb.Server do
   defp run(%{"op" => "hello", "token" => token} = req, %{conf: %{token: token}} = st),
     do: {req["id"], :ok, %{st | authed: true}}
 
+  # Asking for highlights can carry the token, so an editor needs one request.
+  defp run(
+         %{"op" => "highlights", "token" => token} = req,
+         %{authed: false, conf: %{token: token}} = st
+       ),
+       do: run(req, %{st | authed: true})
+
   defp run(req, %{authed: false} = st),
     do: {req["id"], {:error, "send {\"op\": \"hello\", \"token\": ...} first"}, st}
 
@@ -201,6 +237,14 @@ defmodule Ebb.Server do
     do: {:ok, %{version: to_string(Application.spec(:ebb, :vsn)), cps: Clock.cps(clock)}}
 
   defp op("hello", _req, _clock), do: :ok
+
+  # Runs in the connection's own process, which is what gets registered; the
+  # registry forgets it when the connection closes.
+  defp op("highlights", %{"on" => on}, _clock) when is_boolean(on) do
+    Registry.unregister(Ebb.Events, :highlights)
+    if on, do: Registry.register(Ebb.Events, :highlights, nil)
+    :ok
+  end
 
   defp op("play", %{"slot" => slot, "pattern" => tree}, clock) do
     with {:ok, slot} <- slot(slot, clock), {:ok, pat} <- Tree.build(tree) do
