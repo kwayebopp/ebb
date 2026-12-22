@@ -101,6 +101,26 @@ defmodule Ebb.ParityTest do
     test "arp and inhabit" do
       assert n("c'maj") |> arp("0 1 2") |> vals() == [%{n: 0}, %{n: 4}, %{n: 7}]
 
+      assert n("c'maj") |> arp("up") |> ev() == [
+               {0.0, %{n: 0}},
+               {1 / 3, %{n: 4}},
+               {2 / 3, %{n: 7}}
+             ]
+
+      assert n("c'maj") |> arp("down") |> vals() == [%{n: 7}, %{n: 4}, %{n: 0}]
+      assert n("c'maj7") |> arp("converge") |> vals() |> Enum.map(& &1.n) == [0, 11, 4, 7]
+      assert n("c'maj") |> arp("thumbup") |> vals() |> Enum.map(& &1.n) == [0, 4, 0, 7]
+      assert n("c'maj") |> arp("updown") |> vals() |> Enum.map(& &1.n) == [0, 4, 7, 4]
+
+      assert n("<c'maj e'min>") |> arp("<up down>") |> vals(1, 2) |> Enum.map(& &1.n) == [
+               11,
+               7,
+               4
+             ]
+
+      assert {:ok, p} = Ebb.Tree.build(["arp", "up", ["n", "<c'maj e'min>"]])
+      assert p |> vals() |> length() == 3
+
       assert "a b" |> inhabit(%{"a" => "x y", "b" => "z"}) |> ev() == [
                {0.0, "x"},
                {0.25, "y"},

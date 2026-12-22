@@ -20,7 +20,7 @@ defmodule Ebb.Structure do
 
   import Kernel, except: [struct: 2]
   import Ebb.Pattern
-  alias Ebb.{Hap, Pattern}
+  alias Ebb.{Hap, Pattern, TimeSpan}
   alias Ebb.Fraction, as: F
 
   # -- applying functions -----------------------------------------------------------
@@ -207,11 +207,92 @@ defmodule Ebb.Structure do
 
   # -- chords and lookups -------------------------------------------------------------
 
+  @arp_modes ~w(up down updown downup up&down down&up converge diverge disconverge
+    pinkyup pinkyupdown thumbup thumbupdown)
+
   @doc """
-  Plays the notes of each chord one after another, picked by `indices`:
-  `n("<c'maj e'min>") |> arp("0 1 2 1")`.
+  Plays the notes of each chord one after another. Give a Tidal mode
+  (`"up"`, `"down"`, `"updown"`, `"downup"`, `"up&down"`, `"down&up"`,
+  `"converge"`, `"diverge"`, `"disconverge"`, `"pinkyup"`, `"pinkyupdown"`,
+  `"thumbup"`, `"thumbupdown"`, or a pattern of them), which spreads the
+  notes over each chord's time, or Strudel-style indices into the chord:
+
+      n("<c'maj e'min>") |> arp("<up down>")
+      n("<c'maj e'min>") |> arp("0 1 2 1")
   """
-  def arp(pat, indices) do
+  def arp(pat, modes_or_indices) do
+    if modes?(modes_or_indices),
+      do: patternify(pat, [modes_or_indices], fn p, [mode] -> arp_mode(p, mode) end),
+      else: arp_indices(pat, modes_or_indices)
+  end
+
+  defp modes?(x) do
+    values = x |> reify() |> first_cycle() |> Enum.map(& &1.value)
+    values != [] and Enum.all?(values, &(&1 in @arp_modes))
+  end
+
+  # Tidal's arpWith: each group of events sharing a whole is reordered,
+  # then spread evenly over that whole.
+  defp arp_mode(pat, mode) do
+    f = arp_fun(mode)
+
+    with_haps(pat, fn haps, _ ->
+      haps
+      |> Enum.filter(& &1.whole)
+      |> Enum.sort_by(&{F.to_float(&1.whole.begin), F.to_float(&1.whole.end)})
+      |> Enum.chunk_by(& &1.whole)
+      |> Enum.flat_map(fn group ->
+        group = f.(group)
+        d = length(group)
+
+        group
+        |> Enum.with_index()
+        |> Enum.flat_map(fn {h, n} -> spread(h, n, d) end)
+      end)
+    end)
+  end
+
+  defp spread(h, n, d) do
+    dur = F.div(TimeSpan.duration(h.whole), d)
+    b = F.add(h.whole.begin, F.mul(dur, n))
+    whole = TimeSpan.new(b, F.add(b, dur))
+
+    case TimeSpan.intersection(whole, h.part) do
+      nil -> []
+      part -> [%{h | whole: whole, part: part}]
+    end
+  end
+
+  defp arp_fun("up"), do: & &1
+  defp arp_fun("down"), do: &Enum.reverse/1
+  defp arp_fun("updown"), do: &(init(&1) ++ init(Enum.reverse(&1)))
+  defp arp_fun("downup"), do: &(init(Enum.reverse(&1)) ++ init(&1))
+  defp arp_fun("up&down"), do: &(&1 ++ Enum.reverse(&1))
+  defp arp_fun("down&up"), do: &(Enum.reverse(&1) ++ &1)
+  defp arp_fun("converge"), do: &converge/1
+  defp arp_fun("diverge"), do: &Enum.reverse(converge(&1))
+  defp arp_fun("disconverge"), do: &(converge(&1) ++ Enum.drop(Enum.reverse(converge(&1)), 1))
+  defp arp_fun("pinkyup"), do: &pinkyup/1
+  defp arp_fun("pinkyupdown"), do: &(init(pinkyup(&1)) ++ init(Enum.reverse(pinkyup(&1))))
+  defp arp_fun("thumbup"), do: &thumbup/1
+  defp arp_fun("thumbupdown"), do: &(init(thumbup(&1)) ++ init(Enum.reverse(thumbup(&1))))
+  defp arp_fun(_), do: & &1
+
+  defp init([]), do: []
+  defp init(xs), do: Enum.drop(xs, -1)
+
+  defp converge([]), do: []
+  defp converge([x | xs]), do: [x | converge_back(xs)]
+  defp converge_back([]), do: []
+  defp converge_back(xs), do: [List.last(xs) | converge(init(xs))]
+
+  defp pinkyup([]), do: []
+  defp pinkyup(xs), do: Enum.flat_map(init(xs), &[&1, List.last(xs)])
+
+  defp thumbup([]), do: []
+  defp thumbup([thumb | rest]), do: Enum.flat_map(rest, &[thumb, &1])
+
+  defp arp_indices(pat, indices) do
     indices = reify(indices)
 
     pat
