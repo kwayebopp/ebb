@@ -11,7 +11,8 @@ defmodule Cyclone.Live do
       end
       d2 silence()                         # or: stop :d2
       hush()                               # stop everything
-      setcps 0.6                           # cycles per second
+      setcps 0.6                           # cycles per second (or: cps 0.6)
+      once s("cp*4")                       # play one cycle, right now
       setbpm 120                           # 120 bpm at 4 beats per cycle
       solo :d1                             # only d1; `solo []` to clear
 
@@ -43,7 +44,10 @@ defmodule Cyclone.Live do
 
   def __slot__(slot, arg), do: quote(do: Cyclone.Live.play(unquote(slot), unquote(arg)))
 
-  @doc "Plays `pat` in `slot`. Prints parse and query errors instead of raising; the old pattern keeps playing."
+  @doc """
+  Plays `pat` in `slot`. On a parse or query error it prints one line to
+  stderr and returns `:error`; the old pattern keeps playing.
+  """
   def play(slot, pat) do
     case Clock.play(slot, pat) do
       :ok ->
@@ -51,7 +55,7 @@ defmodule Cyclone.Live do
 
       {:error, msg} ->
         IO.puts(:stderr, "cyclone: #{inspect(slot)} not changed: #{msg}")
-        {:error, msg}
+        :error
     end
   catch
     :exit, {:noproc, _} -> no_clock()
@@ -66,6 +70,25 @@ defmodule Cyclone.Live do
   def hush, do: Clock.hush()
   @doc "Sets cycles per second."
   def setcps(cps), do: Clock.setcps(cps)
+  @doc "Short for `setcps/1`."
+  def cps(cps), do: Clock.setcps(cps)
+  @doc "The current cycles per second."
+  def cps, do: Clock.cps()
+
+  @doc "Plays the first cycle of `pat` once, starting now. `once s(\"bd*4\")`."
+  def once(pat) do
+    case Clock.once(pat) do
+      :ok ->
+        :ok
+
+      {:error, msg} ->
+        IO.puts(:stderr, "cyclone: once: #{msg}")
+        :error
+    end
+  catch
+    :exit, {:noproc, _} -> no_clock()
+  end
+
   @doc "Sets the tempo in beats per minute, with `bpc` beats per cycle (default 4)."
   def setbpm(bpm, bpc \\ 4), do: Clock.setcps(bpm / 60 / bpc)
   @doc "Plays only the given slot(s); `solo []` plays all again."

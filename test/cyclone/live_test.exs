@@ -58,12 +58,30 @@ defmodule Cyclone.LiveTest do
 
     err =
       ExUnit.CaptureIO.capture_io(:stderr, fn ->
-        assert {:error, msg} = d1("bd(3,8")
-        assert msg =~ "expected"
+        assert d1("bd(3,8") == :error
       end)
 
-    assert err =~ ":d1 not changed"
+    assert err ==
+             ~s|cyclone: :d1 not changed: mini: expected ")" but the pattern ended at column 7: bd(3,8‸\n|
+
     assert Clock.slots().d1 |> first_cycle() |> hd() |> Map.get(:value) == "bd"
+  end
+
+  test "once plays one cycle immediately", %{listener: l} do
+    before = System.os_time(:microsecond)
+    assert once(s("cp sn")) == :ok
+    {t1, a1} = recv_play(l)
+    {t2, a2} = recv_play(l)
+    assert {a1["s"], a2["s"]} == {"cp", "sn"}
+    # 0.1 s latency; half a cycle at 2 cps is 0.25 s
+    assert_in_delta t1 - before, 100_000, 50_000
+    assert_in_delta t2 - t1, 250_000, 1_000
+    assert Clock.slots() == %{}
+  end
+
+  test "cps sets and reads the tempo" do
+    cps(1.5)
+    assert cps() == 1.5
   end
 
   test "setcps and setbpm" do

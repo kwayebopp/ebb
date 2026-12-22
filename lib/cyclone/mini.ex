@@ -49,6 +49,21 @@ defmodule Cyclone.Mini do
 
   @doc "Parses mini-notation into its syntax tree."
   def ast!(code) do
+    do_ast!(code)
+  rescue
+    e in ParseError ->
+      pos = min(e.position || 0, byte_size(code))
+      <<before::binary-size(^pos), after_::binary>> = code
+
+      reraise ParseError,
+              [
+                message: "mini: #{e.message} at column #{pos + 1}: #{before}‸#{after_}",
+                position: e.position
+              ],
+              __STACKTRACE__
+  end
+
+  defp do_ast!(code) do
     tokens = tokenize(code)
     st = %{tokens: tokens, seed: 0, code: code}
     {node, st} = stack_or_choose(st)
@@ -109,7 +124,7 @@ defmodule Cyclone.Mini do
       <<c::utf8, _::binary>> = bin
 
       raise ParseError,
-        message: "unexpected character #{inspect(<<c::utf8>>)} at #{pos}",
+        message: "unexpected character #{inspect(<<c::utf8>>)}",
         position: pos
     end
 
@@ -149,6 +164,8 @@ defmodule Cyclone.Mini do
   defp type({t, _, _, _}), do: t
   defp advance(%{tokens: [_ | rest]} = st), do: %{st | tokens: rest}
 
+  @closers %{rbrack: "]", gt: ">", rbrace: "}", rparen: ")"}
+
   defp expect(st, t) do
     case peek(st) do
       {^t, _, _, _} ->
@@ -156,16 +173,16 @@ defmodule Cyclone.Mini do
 
       nil ->
         raise ParseError,
-          message: "expected #{t} but the pattern ended",
+          message: "expected #{inspect(@closers[t])} but the pattern ended",
           position: byte_size(st.code)
 
       tok ->
-        error(st, tok, "expected #{t} but found #{describe(tok)}")
+        error(st, tok, "expected #{inspect(@closers[t])} but found #{describe(tok)}")
     end
   end
 
   defp error(_st, {_, _, {pos, _}, _}, msg),
-    do: raise(ParseError, message: "#{msg} at position #{pos}", position: pos)
+    do: raise(ParseError, message: msg, position: pos)
 
   defp describe({_, v, _, _}), do: inspect(v)
 

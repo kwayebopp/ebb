@@ -40,8 +40,14 @@ defmodule Cyclone.MiniTest do
 
   test "parse errors carry a position" do
     assert {:error, msg} = Mini.parse("a [b c")
-    assert msg =~ "expected rbrack"
-    assert_raise Mini.ParseError, ~r/position 2/, fn -> Mini.parse!("a ] b") end
+    assert msg == ~s|mini: expected "]" but the pattern ended at column 7: a [b c‸|
+
+    assert_raise Mini.ParseError,
+                 ~s|mini: unexpected "]" at column 3: a ‸] b|,
+                 fn ->
+                   Mini.parse!("a ] b")
+                 end
+
     assert {:error, _} = Mini.parse("")
     assert {:error, _} = Mini.parse("a $ b")
   end

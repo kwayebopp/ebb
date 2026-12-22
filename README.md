@@ -39,7 +39,8 @@ Everything comes from `use Cyclone`.
 | `d1 do ... end` | one layer per line, stacked (see below) |
 | `d1 silence()` / `stop :d1` | silences one slot |
 | `hush()` | silences everything |
-| `setcps 0.5` / `setbpm 120` | sets the tempo (bpm counts 4 beats per cycle, or pass a second argument) |
+| `cps 0.5` / `setcps 0.5` / `setbpm 120` | sets the tempo (bpm counts 4 beats per cycle, or pass a second argument); `cps()` reads it |
+| `once pattern` | plays cycle 0 of the pattern once, starting now |
 | `solo :d1` / `unsolo()` | plays only some slots |
 | `now()` | returns the current cycle |
 
@@ -51,8 +52,13 @@ d1 do
 end
 ```
 
-If a pattern fails to parse or query, `d1` prints the error and the old pattern
-keeps playing, so a typo mid-set doesn't cause silence. If a pattern raises
+If a pattern fails to parse or query, `d1` prints one line, returns `:error`, and
+the old pattern keeps playing, so a typo mid-set doesn't cause silence. Parse
+errors show the column and mark the spot with `‸`:
+
+```
+cyclone: :d2 not changed: mini: expected ")" but the pattern ended at column 7: bd(3,8‸
+``` If a pattern raises
 while it plays, its slot is dropped and the error is logged.
 
 ### Write less
@@ -68,6 +74,9 @@ while it plays, its slot is dropped and the error is logged.
   is `note("c e g")`, and `~m"0.5 1"gain` is `gain("0.5 1")`.
 - **Shift operators** from Tidal: `0.25 ~> pat` plays later and `0.25 <~ pat`
   plays earlier.
+- **Pipe everything.** Pattern-first arguments read left to right. A string
+  can go first, as in `"bd*2 [sn cp]" |> s() |> fast(2) |> every(3, :rev) |> d1`.
+  (Elixir needs the `()` on `s()` in a pipe.)
 - **Controls chain** with structure from the left:
   `s("bd sd") |> n("<0 3>") |> lpf(800) |> room(0.3)`.
 

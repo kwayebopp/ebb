@@ -44,6 +44,15 @@ defmodule Cyclone.Clock do
     e -> {:error, Exception.message(e)}
   end
 
+  @doc "Plays cycle 0 of `pat` once, starting now (plus latency)."
+  def once(server \\ __MODULE__, pat) do
+    pat = Pattern.reify(pat)
+    haps = pat |> Pattern.query_arc(0, 1) |> Enum.filter(&Hap.has_onset?/1)
+    GenServer.cast(server, {:once, haps})
+  rescue
+    e -> {:error, Exception.message(e)}
+  end
+
   @doc "Stops one slot."
   def stop(server \\ __MODULE__, slot), do: GenServer.call(server, {:stop, slot})
   @doc "Stops all slots."
@@ -112,6 +121,19 @@ defmodule Cyclone.Clock do
   end
 
   @impl true
+  def handle_cast({:once, haps}, st) do
+    start = now_us()
+
+    Enum.each(haps, fn hap ->
+      onset = F.to_float(hap.whole.begin)
+      time = start + round(onset / st.cps * 1_000_000) + st.latency_us
+      send_at(hap, onset, time, st)
+    end)
+
+    {:noreply, st}
+  end
+
+  @impl true
   def handle_info(:tick, st) do
     st = tick(st)
     ticks = st.ticks + 1
@@ -151,13 +173,13 @@ defmodule Cyclone.Clock do
 
   defp send_hap(hap, st) do
     onset = F.to_float(hap.whole.begin)
+    send_at(hap, onset, round(time_at(st, onset)) + st.latency_us, st)
+  end
+
+  defp send_at(hap, onset, time, st) do
     delta = F.to_float(Hap.duration(hap)) / st.cps
-    time = round(time_at(st, onset)) + st.latency_us
-
-    packet =
-      OSC.bundle(time, [OSC.message("/dirt/play", dirt_args(hap.value, st.cps, onset, delta))])
-
-    :gen_udp.send(st.socket, st.addr, st.port, packet)
+    msg = OSC.message("/dirt/play", dirt_args(hap.value, st.cps, onset, delta))
+    :gen_udp.send(st.socket, st.addr, st.port, OSC.bundle(time, [msg]))
   end
 
   @doc false
