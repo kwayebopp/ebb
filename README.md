@@ -311,6 +311,41 @@ chain with `|>`. Most arguments accept patterns.
 - **Random cycles:** `some_cycles`/`somecycles`, `some_cycles_by`,
   `choose_cycles`/`cycle_choose`
 
+`Ebb.Signals` adds randomness and value helpers:
+
+- **Bipolar signals (-1 to 1):** `sine2`, `cosine2`, `saw2`, `isaw2`,
+  `square2`, `tri2`, `rand2`; also `isquare`, `itri`, `perlin`,
+  `to_bipolar`, `from_bipolar`
+- **Random:** `brand`, `brand_by(p)`, `randrun(n)`, `choose(list)`,
+  `wchoose([[value, weight], ...])`, `wchoose_cycles`/`wrandcat`,
+  `randcat`, `shuffle(n)`, `scramble(n)`, `seed(n)`, `undegrade`,
+  `deg`/`deg_by`, `always`, `never`
+- **Values:** `range2`, `rangex`, `round_`, `floor_`, `ceil_`
+
+`Ebb.Structure` adds more of Tidal's time and structure functions:
+
+- **Time:** `inside`, `outside`, `linger`, `brak`, `press`, `press_by`,
+  `beat`, `swing`, `swing_by`, `hurry`, `sparsity`, `within(a, b, f)`
+- **Chunks and repeats:** `chunk`/`slow_chunk`, `chunk_back`, `fast_chunk`,
+  `ply_with`, `apply_`, `apply_n`, `bypass`
+- **Restarting:** `restart`, `reset` (and `_all`), `ribbon`/`rib`
+- **Lookups:** `arp(indices)` (notes of a chord in turn), `inhabit(map)`
+- **Steps:** `take`, `drop`, `replicate`, `step_early`, `step_late`,
+  `stack_left`, `stack_right`, `stack_center`, `stepalt`,
+  `polymeter_steps`, `arrange([[cycles, pat], ...])`
+- **Euclid:** `euclid_legato`, `euclid_legato_rot`, `bjork([k, n, r])`
+- **Structure:** `mask_all`, `struct_all`, `keep`, `keepif`
+- **Operators:** `div_`, `mod`, `pow`, `band`, `bor`, `bxor`, `blshift`,
+  `brshift`, `lt`, `gt`, `lte`, `gte`, `eq`, `ne`, `and_`, `or_`
+
+`Ebb.Tonal` has `scale("c:minor")`, chord names in `n` and `note`
+(`n("<c'maj e'min7'ii>")`, as in Tidal), `mirror`/`flip(axis)` (melodic
+inversion), `chord`, `scale_names` and `chord_names`. `Ebb.Sampling` has
+`chop`, `striate`, `slice`, `splice`, `loop_at` and `fit`.
+
+Names ending in `_` (`round_`, `div_`, `and_`, `apply_`, `when_`) avoid
+clashes with Kernel; pattern trees call them by the plain name.
+
 `Ebb.Controls` has `s`/`sound`, `n`, `note`, `gain`, `pan`, `speed`,
 `cutoff`/`lpf`, `resonance`, `hcutoff`/`hpf`, `room`, `size`, `orbit`, `legato`,
 `shape`, `crush`, `delay`, and many more SuperDirt parameters. For anything

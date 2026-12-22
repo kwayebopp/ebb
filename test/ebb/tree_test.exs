@@ -91,7 +91,7 @@ defmodule Ebb.TreeTest do
   end
 
   test "nothing outside the pattern functions is reachable" do
-    for name <- ~w(system eval apply patternify with_query_span new query to_fun op
+    for name <- ~w(system eval patternify with_query_span new query to_fun op
                    module_info __info__ signal steady),
         do: assert(error([name, "x"]) =~ "unknown function", name)
 

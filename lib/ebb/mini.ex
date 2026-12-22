@@ -85,7 +85,7 @@ defmodule Ebb.Mini do
   # ---------------------------------------------------------------------
   # Tokenizer: {type, value, {start, end}, ws_before?}
 
-  @step_chars ~c"~-#.^_"
+  @step_chars ~c"~-#.^_'"
 
   defp tokenize(code), do: tokenize(code, 0, false, [])
 

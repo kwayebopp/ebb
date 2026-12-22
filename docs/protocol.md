@@ -27,9 +27,9 @@ A reply is `{"ok": true, ...}` or `{"error": "one line"}`.
 | `solo` | `slots`: a list; `[]` plays all again | `ok` |
 | `setcps`, `setbpm` | `value` > 0 (bpm counts 4 beats a cycle) | `ok` |
 | `query` | `pattern`, `from` (default 0), `to` (default `from + 1`, at most 16 cycles on) | `events`: `[{"begin", "end", "value"}]`, onsets only |
-| `slots` | | `slots`: names |
+| `slots` | | `slots`: names; `cps`: the tempo |
 | `functions` | | `functions`: the names a tree may call |
-| `ping` | | `version` |
+| `ping` | | `version`; `cps`: the tempo |
 
 Slots: `"d1"` to `"d16"` (or the numbers 1 to 16), or a name of letters,
 digits and `_`, up to 32 long and 64 named slots in all.
@@ -79,7 +79,15 @@ Where a function expects a function (`every`, `sometimes`, `off`, `jux`,
 `superimpose`, `layer`, `fix`, `when_` ...), give a call without its pattern
 (`["fast", 2]`), a bare name (`"rev"`), or for `layer` a list of them.
 
-Names are Ebb's, in snake_case (`degrade_by`, `jux_by`, `euclid_off`);
-`functions` lists them all. Only pattern functions can be called: no code
+Names are Ebb's, in snake_case (`degrade_by`, `jux_by`, `euclid_off`).
+Tidal's plain names also work where Ebb adds a `_` to dodge Elixir's
+Kernel (`round`, `floor`, `ceil`, `div`, `and`, `or`, `apply`, `when`), as do
+Tidal's run-together spellings (`chunkback`, `fastgap`, `iterback`, `juxby`,
+`euclidrot`, `stepearly`, `steplate`) and `pm`, `pr`, `polyrhythm`.
+`functions` lists them all.
+
+Lists of lists nest `{"list": ...}`: `["arrange", {"list": [{"list": [4, "bd*2"]},
+{"list": [2, "hh*4"]}]}]`. `inhabit` takes a plain object of names to
+trees: `["inhabit", {"a": ["s", "bd*2"], "b": "sd"}, "a b"]`. Only pattern functions can be called: no code
 is evaluated and strings never become atoms. A tree may be at most 64 deep
 and 10000 nodes.
