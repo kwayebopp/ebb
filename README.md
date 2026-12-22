@@ -301,6 +301,26 @@ mix test
 These are not built yet: Ableton Link sync, the rest of Strudel's stepwise
 functions (`take`, `drop`, `stepJoin`), `chunk`, `arp`, scales, and MIDI output.
 
+## AI use
+
+Ebb is a port of TidalCycles and Strudel, and its license follows theirs.
+Unlike them, it was written with substantial help from an AI coding assistant
+(Claude, by Anthropic), working under its author's direction. The assistant
+generated most of the code, tests and documentation. The author made the
+design decisions, chose what to build, and tested it with real SuperCollider.
+Behaviour is checked against Strudel's own output (99 conformance cases), but
+read the code before relying on it.
+
+The Tidal and Strudel communities follow a
+[post-AI humane policy](https://codeberg.org/uzu/strudel/src/branch/main/POLICY.md)
+and decline LLM-generated contributions. Ebb is not an official Tidal or
+Strudel project. Please don't submit code from it to either project, and don't
+bring questions about Ebb to their channels.
+
+That policy also notes that LLM-generated code may have no copyright holder in
+many jurisdictions. Ebb's AGPL-3.0-or-later license covers whatever parts of it
+are copyrightable.
+
 ## License
 
 Ebb ports the design and algorithms of **Strudel** (© Strudel contributors,
