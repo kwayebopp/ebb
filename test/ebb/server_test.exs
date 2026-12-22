@@ -43,7 +43,7 @@ defmodule Ebb.ServerTest do
     tree = ["every", 1, ["fast", 2], ["#", ["s", "bd sd"], ["gain", 0.9]]]
     assert ask(c, %{id: 1, op: "play", slot: "d1", pattern: tree}) == %{"id" => 1, "ok" => true}
     assert_in_delta next_play(dirt, "sd")["gain"], 0.9, 1.0e-6
-    assert ask(c, %{op: "slots"}) == %{"ok" => true, "slots" => ["d1"]}
+    assert ask(c, %{op: "slots"}) == %{"ok" => true, "slots" => ["d1"], "cps" => 2.0}
   end
 
   test "an error comes back and the old pattern keeps playing", %{conn: c} do
@@ -114,7 +114,7 @@ defmodule Ebb.ServerTest do
     assert answer(c) == %{"error" => "not valid JSON"}
     :gen_tcp.send(c, "[1]\n")
     assert answer(c) == %{"error" => "a request is a JSON object"}
-    assert %{"ok" => true, "version" => _} = ask(c, %{op: "ping"})
+    assert %{"ok" => true, "version" => _, "cps" => 2.0} = ask(c, %{op: "ping"})
   end
 
   test "a later failure is pushed to the client", %{conn: c} do

@@ -27,9 +27,9 @@ A reply is `{"ok": true, ...}` or `{"error": "one line"}`.
 | `solo` | `slots`: a list; `[]` plays all again | `ok` |
 | `setcps`, `setbpm` | `value` > 0 (bpm counts 4 beats a cycle) | `ok` |
 | `query` | `pattern`, `from` (default 0), `to` (default `from + 1`, at most 16 cycles on) | `events`: `[{"begin", "end", "value"}]`, onsets only |
-| `slots` | | `slots`: names |
+| `slots` | | `slots`: names; `cps`: the tempo |
 | `functions` | | `functions`: the names a tree may call |
-| `ping` | | `version` |
+| `ping` | | `version`; `cps`: the tempo |
 
 Slots: `"d1"` to `"d16"` (or the numbers 1 to 16), or a name of letters,
 digits and `_`, up to 32 long and 64 named slots in all.

@@ -32,9 +32,9 @@ defmodule Ebb.Server do
   | `solo` | `slots` (a list; `[]` unsolos) | plays only those |
   | `setcps`, `setbpm` | `value` | sets the tempo |
   | `query` | `pattern`, optional `from`, `to` | the events, as JSON, without playing them |
-  | `slots` | | the playing slots |
+  | `slots` | | the playing slots, and `cps` |
   | `functions` | | the names a tree may call |
-  | `ping` | | `{"ok": true, "version": ...}` |
+  | `ping` | | `{"ok": true, "version": ..., "cps": ...}` |
 
   Every request may carry an `id`, which its reply repeats. Ebb also
   pushes events, which have no `id`, when a slot goes wrong later:
@@ -197,7 +197,9 @@ defmodule Ebb.Server do
 
   # -- operations -----------------------------------------------------------------
 
-  defp op("ping", _req, _clock), do: {:ok, %{version: to_string(Application.spec(:ebb, :vsn))}}
+  defp op("ping", _req, clock),
+    do: {:ok, %{version: to_string(Application.spec(:ebb, :vsn)), cps: Clock.cps(clock)}}
+
   defp op("hello", _req, _clock), do: :ok
 
   defp op("play", %{"slot" => slot, "pattern" => tree}, clock) do
@@ -258,8 +260,10 @@ defmodule Ebb.Server do
     end
   end
 
-  defp op("slots", _req, clock),
-    do: {:ok, %{slots: clock |> Clock.slots() |> Map.keys() |> Enum.map(&slot_name/1)}}
+  defp op("slots", _req, clock) do
+    slots = clock |> Clock.slots() |> Map.keys() |> Enum.map(&slot_name/1)
+    {:ok, %{slots: slots, cps: Clock.cps(clock)}}
+  end
 
   defp op("functions", _req, _clock),
     do: {:ok, %{functions: Tree.names()}}
