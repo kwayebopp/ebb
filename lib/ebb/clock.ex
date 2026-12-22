@@ -282,8 +282,10 @@ defmodule Ebb.Clock do
       %{} = saved ->
         st = Map.merge(st, Map.take(saved, @saved))
 
-        if map_size(st.slots) > 0,
-          do: Logger.warning("ebb: clock restarted; still playing #{inspect(Map.keys(st.slots))}")
+        if map_size(st.slots) > 0 do
+          slots = st.slots |> Map.keys() |> Enum.sort()
+          Logger.warning("ebb: clock restarted; still playing #{inspect(slots)}")
+        end
 
         %{st | cursor: to_frac(cycle_at(st, now))}
 

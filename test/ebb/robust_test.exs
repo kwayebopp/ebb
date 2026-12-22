@@ -107,7 +107,7 @@ defmodule Ebb.RobustTest do
       end)
 
     assert log =~ "ebb: clock restarted; still playing [:d1, :d2]"
-    assert Map.keys(Clock.slots(:restart_clock)) == [:d1, :d2]
+    assert Clock.slots(:restart_clock) |> Map.keys() |> Enum.sort() == [:d1, :d2]
     assert first_value(:restart_clock, :d2) == "sd"
     assert Clock.cps(:restart_clock) == 1.5
     assert :sys.get_state(:restart_clock).solo == [:d1]
@@ -140,7 +140,7 @@ defmodule Ebb.RobustTest do
     Clock.play(:hush_clock, :d3, "bd")
     assert Clock.unhush(:hush_clock) == :ok
 
-    assert Map.keys(Clock.slots(:hush_clock)) == [:d1, :d2, :d3]
+    assert Clock.slots(:hush_clock) |> Map.keys() |> Enum.sort() == [:d1, :d2, :d3]
     # what was played after the hush wins
     assert first_value(:hush_clock, :d2) == "sd"
     assert Clock.unhush(:hush_clock) == :nothing
