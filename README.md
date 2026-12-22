@@ -12,10 +12,11 @@ Python, and no external OSC or parser library.
 
 ## Quick start
 
-1. Start SuperCollider and run `SuperDirt.start`. SuperDirt listens on
-   UDP 57120.
-2. Run `iex -S mix` in this folder. `.iex.exs` runs `use Cyclone`, and the clock
-   starts with the app.
+1. Install [SuperCollider](https://supercollider.github.io) and the SuperDirt
+   quark (`Quarks.install("SuperDirt")` in SuperCollider, once).
+2. Run `iex -S mix` in this folder. Cyclone boots SuperCollider and SuperDirt
+   for you (see below), `.iex.exs` runs `use Cyclone`, and the prompt appears
+   once SuperDirt is ready.
 
 ```elixir
 d1 s("bd*2 [~ sd] bd sd")
@@ -104,6 +105,35 @@ while it plays, its slot is dropped and the error is logged.
 There is one deliberate difference from Strudel. Strudel reads `0..3` as one
 word, because `.` can be part of a word there. Cyclone treats `..` as a range
 anywhere.
+
+## SuperCollider and SuperDirt
+
+With the default `superdirt: :auto`, starting the app runs `sclang` and waits
+for SuperDirt to say it is listening. Quitting stops sclang and scsynth again.
+
+- **Your `startup.scd` is respected.** sclang always runs it. If it mentions
+  SuperDirt, Cyclone assumes it starts SuperDirt (with your audio device and
+  samples) and only waits. Otherwise Cyclone runs `priv/superdirt/boot.scd`, a
+  default setup. Set `superdirt_script:` to use your own file instead.
+- **An existing SuperDirt is reused.** If something already listens on UDP
+  57120, for example SuperDirt you started in the SuperCollider IDE, Cyclone
+  boots nothing and sends there.
+- **No leftovers.** sclang runs under `priv/superdirt/run.sh`, which kills
+  sclang and scsynth as soon as the Erlang VM goes away, however it exits:
+  `System.stop()`, Ctrl+C twice, a crash or `kill -9`.
+- **sclang warnings show up in iex.** Missing samples, "late" messages and
+  errors appear as log warnings. `Cyclone.SuperDirt.log(50)` shows the last
+  lines sclang printed, and `Cyclone.SuperDirt.status()` returns `:ready`,
+  `:booting` or `:not_managed`.
+
+| Config (`config/config.exs`) | Default | |
+|---|---|---|
+| `superdirt` | `:auto` (`false` in test) | `false` leaves SuperDirt to you |
+| `sclang` | on `PATH`, else the macOS app bundle | path to `sclang` |
+| `superdirt_script` | none | a `.scd` file to run instead |
+| `superdirt_timeout` | `60` | seconds to wait before giving up on the prompt (it keeps waiting in the background) |
+
+Booting takes about 15 to 30 seconds, mostly loading samples.
 
 ## Pattern library
 
