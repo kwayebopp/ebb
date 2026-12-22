@@ -204,10 +204,19 @@ defmodule Ebb.Clock do
   def handle_info(:tick, st) do
     st = tick(st)
     ticks = st.ticks + 1
+    mono = System.monotonic_time(:microsecond)
     next = st.start_mono + ticks * st.tick_us
-    delay_ms = max(0, div(next - System.monotonic_time(:microsecond), 1000))
+
+    # More than a tick late (after a stall): treat this tick as the first
+    # of a new schedule instead of firing the missed ones back to back.
+    st =
+      if next < mono - st.tick_us,
+        do: %{st | start_mono: mono, ticks: 1},
+        else: %{st | ticks: ticks}
+
+    delay_ms = max(0, div(st.start_mono + st.ticks * st.tick_us - mono, 1000))
     Process.send_after(self(), :tick, delay_ms)
-    {:noreply, %{st | ticks: ticks}}
+    {:noreply, st}
   end
 
   # Anything else (a stray send, a late reply) is logged, never fatal.
@@ -217,12 +226,31 @@ defmodule Ebb.Clock do
   end
 
   defp tick(st) do
-    to = to_frac(cycle_at(st, now_us() + st.tick_us))
+    now = now_us()
+    st = skip_missed(st, now)
+    to = to_frac(cycle_at(st, now + st.tick_us))
 
     if F.gt?(to, st.cursor) do
       span = TimeSpan.new(st.cursor, to)
       st = Enum.reduce(active(st), st, fn {slot, pat}, st -> play_slot(slot, pat, span, st) end)
       %{st | cursor: to}
+    else
+      st
+    end
+  end
+
+  # After a stall (laptop sleep, a heavy pattern, a long GC pause) the
+  # cursor lags behind now. Events in the gap could only arrive late, all
+  # at once, so jump the cursor to now and drop them.
+  defp skip_missed(st, now) do
+    lag_us = now - round(time_at(st, F.to_float(st.cursor)))
+
+    if lag_us > max(st.latency_us, 2 * st.tick_us) do
+      Logger.warning(
+        "ebb: clock fell behind by #{:erlang.float_to_binary(lag_us / 1_000_000, decimals: 1)} s; skipped the missed events"
+      )
+
+      %{st | cursor: to_frac(cycle_at(st, now))}
     else
       st
     end

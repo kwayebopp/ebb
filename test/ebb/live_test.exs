@@ -158,6 +158,49 @@ defmodule Ebb.LiveTest do
     assert Process.whereis(Clock) == clock
   end
 
+  test "after a stall the clock skips missed events instead of sending a late burst",
+       %{listener: l} do
+    d1("hh*8")
+    Process.sleep(200)
+    clock = Process.whereis(Clock)
+
+    log =
+      ExUnit.CaptureLog.capture_log(fn ->
+        :sys.suspend(clock)
+        Process.sleep(1500)
+        drain(l)
+        :sys.resume(clock)
+        Process.sleep(300)
+      end)
+
+    assert log =~ ~r/ebb: clock fell behind by 1\.\d s; skipped the missed events/
+
+    now = System.os_time(:microsecond)
+    times = collect_times(l)
+    assert times != []
+    assert Enum.all?(times, &(&1 > now - 300_000))
+    # 0.3 s at 2 cps with hh*8 is about 5 events (plus those sent ahead);
+    # the burst for the 1.5 s stall would add about 24
+    assert length(times) < 14
+
+    # and the ticks are back on a steady schedule, not firing back to back
+    t0 = :sys.get_state(clock).ticks
+    Process.sleep(500)
+    assert (:sys.get_state(clock).ticks - t0) in 7..12
+  end
+
+  # Only what has already arrived: the clock keeps sending meanwhile.
+  defp collect_times(l) do
+    case :gen_udp.recv(l, 0, 0) do
+      {:ok, {_, _, p}} ->
+        {:bundle, t, _} = OSC.decode(p)
+        [t | collect_times(l)]
+
+      _ ->
+        []
+    end
+  end
+
   test "a stray message to the clock is logged, not fatal" do
     clock = Process.whereis(Clock)
     log = ExUnit.CaptureLog.capture_log(fn -> send(clock, :junk) && Clock.cps() end)

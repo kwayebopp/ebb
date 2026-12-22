@@ -71,6 +71,11 @@ slot stops. Other slots are never touched. `stop` and `hush` clear the history.
 ebb: :d1 failed: boom; back to its previous pattern
 ```
 
+If the clock itself stalls (the laptop sleeps, a pattern is very heavy), it
+does not catch up by sending everything it missed at once: it logs
+`ebb: clock fell behind by 4.8 s; skipped the missed events` and carries on
+from now.
+
 Some mistakes would otherwise make no sound and no message, so Ebb names them:
 
 - **A misspelled control** such as `control(:gian, 1)` or `|> set(%{gian: 1})` is
