@@ -1,0 +1,189 @@
+defmodule Cyclone.Clock do
+  @moduledoc """
+  The scheduler. A GenServer that ticks every `tick` seconds, queries the
+  playing patterns for the haps that start in the next stretch of cycles,
+  and sends each one to SuperDirt as a timestamped OSC bundle
+  (`/dirt/play`, UDP port 57120 by default).
+
+  Timestamps are the hap's onset in wall-clock time plus `latency`, so
+  SuperDirt plays them on time despite jitter in the ticks.
+
+  Options for `start_link/1` (defaults come from the `:cyclone` app env):
+
+    * `:name` - registered name, default `Cyclone.Clock`
+    * `:cps` - cycles per second, default 0.5
+    * `:host`, `:port` - OSC target, default `"127.0.0.1"` and 57120
+    * `:latency` - seconds added to every timestamp, default 0.2
+    * `:tick` - seconds between ticks, default 0.05
+  """
+
+  use GenServer
+  require Logger
+
+  alias Cyclone.Fraction, as: F
+  alias Cyclone.{Hap, OSC, Pattern, State, TimeSpan}
+
+  # ---------------------------------------------------------------------
+  # API
+
+  def start_link(opts \\ []) do
+    name = Keyword.get(opts, :name, __MODULE__)
+    GenServer.start_link(__MODULE__, opts, name: name)
+  end
+
+  @doc """
+  Plays `pat` in `slot`, replacing what was there. The pattern is checked
+  first: on error the old pattern keeps playing and `{:error, message}`
+  is returned.
+  """
+  def play(server \\ __MODULE__, slot, pat) do
+    pat = Pattern.reify(pat)
+    Pattern.query_arc(pat, 0, 1)
+    GenServer.call(server, {:play, slot, pat})
+  rescue
+    e -> {:error, Exception.message(e)}
+  end
+
+  @doc "Stops one slot."
+  def stop(server \\ __MODULE__, slot), do: GenServer.call(server, {:stop, slot})
+  @doc "Stops all slots."
+  def hush(server \\ __MODULE__), do: GenServer.call(server, :hush)
+  @doc "Sets cycles per second."
+  def setcps(server \\ __MODULE__, cps) when is_number(cps) and cps > 0,
+    do: GenServer.call(server, {:setcps, cps / 1})
+
+  def cps(server \\ __MODULE__), do: GenServer.call(server, :cps)
+  @doc "The current cycle position (a float)."
+  def cycle(server \\ __MODULE__), do: GenServer.call(server, :cycle)
+  @doc "Plays only the given slots (pass `[]` to clear)."
+  def solo(server \\ __MODULE__, slots), do: GenServer.call(server, {:solo, List.wrap(slots)})
+  def slots(server \\ __MODULE__), do: GenServer.call(server, :slots)
+
+  # ---------------------------------------------------------------------
+  # Server
+
+  @impl true
+  def init(opts) do
+    env = Application.get_all_env(:cyclone)
+    get = fn key, default -> Keyword.get(opts, key, Keyword.get(env, key, default)) end
+
+    host = get.(:host, "127.0.0.1")
+    {:ok, addr} = host |> to_charlist() |> :inet.getaddr(:inet)
+    {:ok, socket} = :gen_udp.open(0, [:binary, active: false])
+
+    tick_us = round(get.(:tick, 0.05) * 1_000_000)
+    now = now_us()
+
+    state = %{
+      socket: socket,
+      addr: addr,
+      port: get.(:port, 57120),
+      cps: get.(:cps, 0.5) / 1,
+      latency_us: round(get.(:latency, 0.2) * 1_000_000),
+      tick_us: tick_us,
+      slots: %{},
+      solo: [],
+      ref_cycle: 0.0,
+      ref_time: now,
+      cursor: F.zero(),
+      start_mono: System.monotonic_time(:microsecond),
+      ticks: 0
+    }
+
+    send(self(), :tick)
+    {:ok, state}
+  end
+
+  @impl true
+  def handle_call({:play, slot, pat}, _from, st), do: {:reply, :ok, put_in(st.slots[slot], pat)}
+
+  def handle_call({:stop, slot}, _from, st),
+    do: {:reply, :ok, %{st | slots: Map.delete(st.slots, slot)}}
+
+  def handle_call(:hush, _from, st), do: {:reply, :ok, %{st | slots: %{}, solo: []}}
+  def handle_call(:cps, _from, st), do: {:reply, st.cps, st}
+  def handle_call(:cycle, _from, st), do: {:reply, cycle_at(st, now_us()), st}
+  def handle_call({:solo, slots}, _from, st), do: {:reply, :ok, %{st | solo: slots}}
+  def handle_call(:slots, _from, st), do: {:reply, st.slots, st}
+
+  def handle_call({:setcps, cps}, _from, st) do
+    now = now_us()
+    {:reply, :ok, %{st | ref_cycle: cycle_at(st, now), ref_time: now, cps: cps}}
+  end
+
+  @impl true
+  def handle_info(:tick, st) do
+    st = tick(st)
+    ticks = st.ticks + 1
+    next = st.start_mono + ticks * st.tick_us
+    delay_ms = max(0, div(next - System.monotonic_time(:microsecond), 1000))
+    Process.send_after(self(), :tick, delay_ms)
+    {:noreply, %{st | ticks: ticks}}
+  end
+
+  defp tick(st) do
+    to = to_frac(cycle_at(st, now_us() + st.tick_us))
+
+    if F.gt?(to, st.cursor) do
+      span = TimeSpan.new(st.cursor, to)
+      slots = Enum.reduce(active(st), st.slots, &play_slot(&1, &2, span, st))
+      %{st | cursor: to, slots: slots}
+    else
+      st
+    end
+  end
+
+  defp active(%{solo: [], slots: slots}), do: Map.to_list(slots)
+  defp active(%{solo: solo, slots: slots}), do: Enum.filter(slots, fn {k, _} -> k in solo end)
+
+  defp play_slot({slot, pat}, slots, span, st) do
+    pat
+    |> Pattern.query(State.new(span, %{cps: st.cps}))
+    |> Enum.filter(&Hap.has_onset?/1)
+    |> Enum.each(&send_hap(&1, st))
+
+    slots
+  rescue
+    e ->
+      Logger.error("cyclone: #{inspect(slot)} stopped: #{Exception.message(e)}")
+      Map.delete(slots, slot)
+  end
+
+  defp send_hap(hap, st) do
+    onset = F.to_float(hap.whole.begin)
+    delta = F.to_float(Hap.duration(hap)) / st.cps
+    time = round(time_at(st, onset)) + st.latency_us
+
+    packet =
+      OSC.bundle(time, [OSC.message("/dirt/play", dirt_args(hap.value, st.cps, onset, delta))])
+
+    :gen_udp.send(st.socket, st.addr, st.port, packet)
+  end
+
+  @doc false
+  def dirt_args(value, cps, cycle, delta) do
+    params = Cyclone.Controls.sound_value(value)
+
+    base = [{"cps", cps}, {"cycle", cycle / 1}, {"delta", delta / 1}]
+
+    extra =
+      params
+      |> Enum.reject(fn {_, v} -> is_nil(v) end)
+      |> Enum.map(fn {k, v} -> {to_string(k), osc_value(v)} end)
+      |> Enum.sort()
+
+    Enum.flat_map(base ++ extra, fn {k, v} -> [k, v] end)
+  end
+
+  defp osc_value(v) when is_integer(v) or is_float(v) or is_binary(v), do: v
+  defp osc_value(%F{} = f), do: F.to_float(f)
+  defp osc_value(v) when is_atom(v), do: Atom.to_string(v)
+  defp osc_value(v), do: inspect(v)
+
+  defp now_us, do: System.monotonic_time(:microsecond) + System.time_offset(:microsecond)
+
+  defp cycle_at(st, t_us), do: st.ref_cycle + (t_us - st.ref_time) / 1_000_000 * st.cps
+  defp time_at(st, cycle), do: st.ref_time + (cycle - st.ref_cycle) / st.cps * 1_000_000
+
+  defp to_frac(x), do: F.new(round(x * 1_000_000), 1_000_000)
+end

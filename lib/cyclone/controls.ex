@@ -1,0 +1,122 @@
+defmodule Cyclone.Controls do
+  @moduledoc """
+  Control functions build patterns of control maps, the values sent to
+  SuperDirt.
+
+  Each control has two forms:
+
+      s("bd*2 sd")                    # create: %{s: "bd"}, ...
+      s("bd*2 sd") |> gain("0.8 1")   # set on a pattern, structure from the left
+
+  `s` (alias `sound`) splits `"bd:3"` into `%{s: "bd", n: 3}`. `note` and
+  `n` turn note names into numbers, Tidal style: `c5` (or `c`) is 0,
+  `a4` is -3, `cs5`/`c#5` is 1, `eb5` is 3.
+  """
+
+  alias Cyclone.Pattern
+
+  @numeric ~w(n note gain pan speed shape vowel cutoff resonance hcutoff hresonance
+    bandf bandq room size dry orbit legato sustain attack release hold crush coarse
+    delay delaytime delayfeedback lock accelerate unit squiz velocity amp channel
+    cut begin loop octave detune voice midinote freq djf leslie lrate lsize phaserrate
+    phaserdepth tremolorate tremolodepth distort triode krush kcutoff ring ringf
+    ringdf octer octersub octersubsub waveloss binshift hbrick lbrick)a
+
+  @aliases %{
+    lpf: :cutoff,
+    lpq: :resonance,
+    hpf: :hcutoff,
+    hpq: :hresonance,
+    bpf: :bandf,
+    bpq: :bandq,
+    sz: :size,
+    dt: :delaytime,
+    dfb: :delayfeedback,
+    accel: :accelerate
+  }
+
+  for name <- @numeric, name not in [:n, :note] do
+    @doc "Control `#{name}`."
+    def unquote(name)(value), do: control(unquote(name), value)
+    def unquote(name)(pat, value), do: Pattern.set(pat, unquote(name)(value))
+  end
+
+  for {alias_name, name} <- @aliases, alias_name != name, alias_name not in @numeric do
+    @doc "Alias of `#{name}/1`."
+    def unquote(alias_name)(value), do: control(unquote(name), value)
+    def unquote(alias_name)(pat, value), do: Pattern.set(pat, unquote(alias_name)(value))
+  end
+
+  @doc "Sample name, `\"bd:3\"` sets `n` too."
+  def s(value), do: value |> Pattern.reify() |> Pattern.fmap(&sound_value/1)
+  def s(pat, value), do: Pattern.set(pat, s(value))
+
+  @doc "Alias of `s/1`."
+  def sound(value), do: s(value)
+  def sound(pat, value), do: s(pat, value)
+
+  @doc "Sample number or note (note names allowed)."
+  def n(value), do: value |> Pattern.reify() |> Pattern.fmap(&%{n: note_value(&1)})
+  def n(pat, value), do: Pattern.set(pat, n(value))
+
+  @doc "Note in semitones from c5 (note names allowed)."
+  def note(value), do: value |> Pattern.reify() |> Pattern.fmap(&%{note: note_value(&1)})
+  def note(pat, value), do: Pattern.set(pat, note(value))
+
+  @doc "A generic control: `control(:cutoff, \"200 400\")`."
+  def control(name, value) when is_atom(name),
+    do: value |> Pattern.reify() |> Pattern.fmap(&%{name => &1})
+
+  @doc false
+  def sound_value(%{} = map), do: map
+  def sound_value([name, n | _]), do: %{s: to_string(name), n: n}
+  def sound_value([name]), do: %{s: to_string(name)}
+
+  def sound_value(name) when is_binary(name) do
+    case String.split(name, ":", parts: 2) do
+      [s, n] ->
+        case Integer.parse(n) do
+          {i, ""} -> %{s: s, n: i}
+          _ -> %{s: name}
+        end
+
+      _ ->
+        %{s: name}
+    end
+  end
+
+  def sound_value(other), do: %{s: to_string(other)}
+
+  @doc """
+  Converts a note name to semitones relative to c5. Numbers pass through.
+
+      iex> Cyclone.Controls.note_value("a4")
+      -3
+  """
+  def note_value(v) when is_number(v), do: v
+
+  def note_value(name) when is_binary(name) do
+    case Regex.run(~r/^([a-gA-G])((?:[s#]|f|b)*)(-?\d+)?$/, name) do
+      [_, letter, mods | rest] ->
+        base = %{"c" => 0, "d" => 2, "e" => 4, "f" => 5, "g" => 7, "a" => 9, "b" => 11}
+        semis = base[String.downcase(letter)]
+
+        mod =
+          mods
+          |> String.graphemes()
+          |> Enum.map(&if(&1 in ["s", "#"], do: 1, else: -1))
+          |> Enum.sum()
+
+        octave =
+          case rest do
+            [o] -> String.to_integer(o)
+            _ -> 5
+          end
+
+        semis + mod + (octave - 5) * 12
+
+      _ ->
+        raise ArgumentError, "not a note name: #{inspect(name)}"
+    end
+  end
+end

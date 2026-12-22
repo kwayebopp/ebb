@@ -1,0 +1,187 @@
+# Cyclone (Elixir)
+
+TidalCycles-style live coding for Elixir. You write rhythmic patterns, mostly in
+mini-notation, in `iex`. Cyclone schedules them on its own clock and sends them
+to [SuperDirt](https://github.com/musikinformatik/SuperDirt) as timestamped OSC
+messages.
+
+The pattern engine follows [Strudel](https://codeberg.org/uzu/strudel)
+(`packages/pattern` and `packages/mini`). It is checked against real Strudel
+output (see [Testing](#testing)). It is pure Elixir with no dependencies: no
+Python, and no external OSC or parser library.
+
+## Quick start
+
+1. Start SuperCollider and run `SuperDirt.start`. SuperDirt listens on
+   UDP 57120.
+2. Run `iex -S mix` in this folder. `.iex.exs` runs `use Cyclone`, and the clock
+   starts with the app.
+
+```elixir
+d1 s("bd*2 [~ sd] bd sd")
+d2 s("hh*8") |> gain("0.6 0.9") |> every(4, fast: 2)
+d3 note("<c e g b>*2") |> s("superpiano") |> off(0.125, add: 12)
+setcps 0.6
+hush()
+```
+
+## Live-coding API
+
+Everything comes from `use Cyclone`.
+
+| You type | It does |
+|---|---|
+| `d1 pattern` | plays in slot `d1` (`d1` to `d16`), replacing what was there |
+| `d1 "bd sd"` | a bare string plays as sounds, same as `s("bd sd")` |
+| `pattern \|> d1` | the pipe ends in a slot |
+| `:d1 \|> play(pattern)` | the same, with the slot name first |
+| `p :drums, pattern` | plays in a slot with any name |
+| `d1 do ... end` | one layer per line, stacked (see below) |
+| `d1 silence()` / `stop :d1` | silences one slot |
+| `hush()` | silences everything |
+| `setcps 0.5` / `setbpm 120` | sets the tempo (bpm counts 4 beats per cycle, or pass a second argument) |
+| `solo :d1` / `unsolo()` | plays only some slots |
+| `now()` | returns the current cycle |
+
+```elixir
+d1 do
+  s("bd*4")
+  s("~ cp") |> every(3, :rev)
+  s("hh*8") |> gain(0.7) |> jux(:rev)
+end
+```
+
+If a pattern fails to parse or query, `d1` prints the error and the old pattern
+keeps playing, so a typo mid-set doesn't cause silence. If a pattern raises
+while it plays, its slot is dropped and the error is logged.
+
+### Write less
+
+- **Strings are mini-notation** wherever a pattern is expected, arguments
+  included: `fast("<1 2 4>")`, `euclid("<3 5>", 8)`, `gain("0.5 1")`.
+- **Transforms take shorthands.** These are all the same:
+  `every(3, &fast(&1, 2))`, `every(3, {:fast, 2})`, `every(3, fast: 2)`. Atoms
+  name one-argument functions, as in `every(4, :rev)`. A keyword list applies
+  left to right: `off(0.25, add: 12, gain: 0.8)`.
+- **The `~m` sigil** checks the mini-notation when the line compiles. Its
+  modifier names a control: `~m"bd*2 sd"s` is `s("bd*2 sd")`, `~m"c e g"note`
+  is `note("c e g")`, and `~m"0.5 1"gain` is `gain("0.5 1")`.
+- **Shift operators** from Tidal: `0.25 ~> pat` plays later and `0.25 <~ pat`
+  plays earlier.
+- **Controls chain** with structure from the left:
+  `s("bd sd") |> n("<0 3>") |> lpf(800) |> room(0.3)`.
+
+## Mini-notation
+
+| Syntax | Meaning |
+|---|---|
+| `a b c` | a sequence; the steps share the cycle |
+| `[a b]` | a sub-sequence that fits in one step |
+| `<a b>` | one step per cycle, in turn |
+| `a, b` | a stack (also inside `[]`, `<>`, `{}`) |
+| `a \| b` | a random choice each cycle |
+| `a b . c d` | grouping, the same as `[a b] [c d]` |
+| `{a b c, d e}` | a polymeter; `{a b c}%4` sets the steps per cycle |
+| `~` or `-` | a rest |
+| `a*2`, `a/2` | faster or slower; the factor can be a pattern, as in `a*<2 3>` |
+| `a!3`, `a !` | replicate |
+| `a@3`, `a _ _` | weight (elongate) |
+| `a?`, `a?0.3` | degrade (randomly drop) |
+| `a(3,8,2)` | a euclidean rhythm (pulses, steps, rotation); `a(4)` segments |
+| `bd:3` | tail: makes `["bd", 3]`, which `s` reads as `s: "bd", n: 3` |
+| `0..3` | a range: `0 1 2 3` |
+| `^a b` | marks this sequence as the step-count source |
+
+There is one deliberate difference from Strudel. Strudel reads `0..3` as one
+word, because `.` can be part of a word there. Cyclone treats `..` as a range
+anywhere.
+
+## Pattern library
+
+All of these live in `Cyclone.Pattern`. They take the pattern first, so they
+chain with `|>`. Most arguments accept patterns.
+
+- **Constructors:** `pure`, `silence`, `gap`, `fastcat`/`seq`/`sequence`,
+  `slowcat`/`cat`, `stack`, `stepcat`/`timecat`, `polymeter`, `run`, `rand_cat`
+- **Time:** `fast`, `slow`, `early`, `late`, `rev`, `revv`, `compress`,
+  `fast_gap`, `focus`, `zoom`, `ply`, `iter`, `iter_back`, `palindrome`,
+  `repeat_cycles`, `segment`/`seg`
+- **Conditionals and layers:** `every`/`first_of`, `last_of`, `when_`,
+  `off`, `superimpose`, `layer`, `jux`, `jux_by`, `sometimes_by`
+  (`sometimes`, `often`, `rarely`, `almost_always`, `almost_never`)
+- **Structure:** `struct`, `mask`, `euclid`, `euclid_rot`, `degrade`,
+  `degrade_by`, `undegrade_by`
+- **Steps (Strudel's stepwise model):** `pace`, `expand`, `contract`, `extend`
+- **Signals:** `saw`, `isaw`, `sine`, `cosine`, `square`, `tri`, `rand`,
+  `irand`, `time`, `range`
+- **Arithmetic:** `add`, `sub`, `mul`, `set`. They work on numbers and on the
+  matching keys of control maps.
+- **Applicative and monadic:** `fmap`, `app_left`, `app_right`, `app_both`,
+  `bind`, `join`, `inner_bind`/`inner_join`, `outer_bind`/`outer_join`,
+  `squeeze_bind`/`squeeze_join`, `reset_join`, `restart_join`, `patternify`
+- **Querying:** `query_arc(pat, 0, 1)`, `first_cycle(pat)`. In iex, `inspect`
+  shows the first cycle's onsets.
+
+`Cyclone.Controls` has `s`/`sound`, `n`, `note`, `gain`, `pan`, `speed`,
+`cutoff`/`lpf`, `resonance`, `hcutoff`/`hpf`, `room`, `size`, `orbit`, `legato`,
+`shape`, `crush`, `delay`, and many more SuperDirt parameters. For anything
+else, use `control(:name, pat)`. Note names follow Tidal: `c5` (or `c`) is 0,
+`a4` is -3, and `cs5`/`c#5` is 1.
+
+## Design
+
+- `Cyclone.Fraction` holds exact rational time (it is normalised, so `==`
+  works). `Cyclone.TimeSpan` and `Cyclone.Hap` (whole, part, value, context)
+  build on it. A hap's context records its mini-notation source locations.
+- `Cyclone.Pattern` is a query function from `Cyclone.State` (a span plus a
+  controls map) to haps. It also has an optional `steps` count, as Strudel's
+  `_steps` does. `patternify/4` plays the role of Strudel's `register`: it
+  patterns the arguments, inner-joins them by default, can keep the step count,
+  and skips the join when every argument is a plain value.
+- `Cyclone.Mini` is a hand-written tokenizer and recursive-descent parser for
+  the `krill.pegjs` grammar. Its compiler mirrors `mini.mjs`, including the
+  random seeds for `?` and `|`, so results match Strudel's.
+- `Cyclone.Clock` is a GenServer that ticks every 50 ms and corrects its own
+  drift. On each tick it queries one tick ahead and sends each onset as an OSC
+  bundle timestamped at onset time plus `latency` (0.2 s by default).
+  Changing the cps re-anchors the cycle-to-time mapping, so the tempo changes
+  without a jump.
+- `Cyclone.OSC` is a native OSC 1.0 encoder and decoder.
+
+Configure it in `config/config.exs` (`host`, `port`, `cps`, `latency`, `tick`),
+or start your own clock with `Cyclone.Clock.start_link(port: 57121, name: MyClock)`.
+
+## Testing
+
+```bash
+mix test
+```
+
+- `test/cyclone/strudel_conformance_test.exs` replays about 100 cases from
+  `test/fixtures/strudel_cases.json` (mini-notation, combinators, joins,
+  randomness). It compares the haps with `strudel_expected.json`, which was
+  generated by running real Strudel (`@strudel/core` and `@strudel/mini` 1.3.0).
+  To regenerate it:
+
+  ```bash
+  npm i --ignore-scripts @strudel/core@1.3.0 @strudel/mini@1.3.0   # in a scratch folder
+  node test/fixtures/gen_strudel.mjs test/fixtures
+  ```
+
+  Run the second command from the scratch folder, with a copy of
+  `gen_strudel.mjs` there and the path to this project's `test/fixtures`.
+
+- The unit tests cover `Fraction`, `TimeSpan`, OSC byte layout, controls, the
+  mini parser, and the live API. The live-API tests send real UDP to a local
+  listener that stands in for SuperDirt.
+
+## Not yet
+
+These are not built yet: Ableton Link sync, the rest of Strudel's stepwise
+functions (`take`, `drop`, `stepJoin`), `chunk`, `arp`, scales, and MIDI output.
+
+## License
+
+AGPL-3.0-or-later, the same as Strudel and the Ruby Cyclone. The pattern
+semantics and the mini-notation grammar are adapted from Strudel and
+TidalCycles.
