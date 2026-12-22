@@ -188,6 +188,34 @@ defmodule Ebb.Clock do
   def solo(server \\ __MODULE__, slots), do: GenServer.call(server, {:solo, List.wrap(slots)})
   def slots(server \\ __MODULE__), do: GenServer.call(server, :slots)
 
+  @doc "Adds a slot to the soloed ones (Tidal's `/solo`)."
+  def solo_add(server \\ __MODULE__, slot), do: GenServer.call(server, {:solo_add, slot})
+  @doc "Removes a slot from the soloed ones."
+  def unsolo(server \\ __MODULE__, slot), do: GenServer.call(server, {:unsolo, slot})
+
+  @doc "Mutes a slot (or `:all` playing slots); it keeps its pattern."
+  def mute(server \\ __MODULE__, slot), do: GenServer.call(server, {:mute, slot})
+  @doc "Unmutes a slot, or `:all`."
+  def unmute(server \\ __MODULE__, slot), do: GenServer.call(server, {:unmute, slot})
+
+  @doc """
+  Sets an external control value that `Ebb.Extras.cf/2` and friends read
+  (Tidal's `/ctrl`). `value` is a number or a pattern.
+  """
+  def set_control(server \\ __MODULE__, key, value),
+    do: GenServer.call(server, {:set_control, to_string(key), value})
+
+  @doc "The external control values."
+  def controls(server \\ __MODULE__), do: GenServer.call(server, :controls)
+
+  @doc "Jumps the clock to cycle `cycle` now (Tidal's `setCycle`)."
+  def set_cycle(server \\ __MODULE__, cycle) when is_number(cycle),
+    do: GenServer.call(server, {:set_cycle, cycle / 1})
+
+  @doc "Shifts every event by `seconds` (Tidal's `nudgeAll`); 0 resets."
+  def nudge(server \\ __MODULE__, seconds) when is_number(seconds),
+    do: GenServer.call(server, {:nudge, round(seconds * 1_000_000)})
+
   # ---------------------------------------------------------------------
   # Server
 
@@ -217,6 +245,9 @@ defmodule Ebb.Clock do
       warned: MapSet.new(),
       solo: [],
       hushed: nil,
+      muted: MapSet.new(),
+      controls: %{},
+      nudge_us: 0,
       ref_cycle: 0.0,
       ref_time: now,
       cursor: F.zero(),
@@ -229,7 +260,18 @@ defmodule Ebb.Clock do
     {:ok, restore(state, now)}
   end
 
-  @saved [:slots, :history, :solo, :hushed, :cps, :ref_cycle, :ref_time]
+  @saved [
+    :slots,
+    :history,
+    :solo,
+    :hushed,
+    :muted,
+    :controls,
+    :nudge_us,
+    :cps,
+    :ref_cycle,
+    :ref_time
+  ]
 
   # After a restart, carry on with the same patterns, tempo and phase. The
   # cycle comes from the wall clock, so the music stays on the beat.
@@ -314,6 +356,34 @@ defmodule Ebb.Clock do
   def handle_call(:cycle, _from, st), do: {:reply, cycle_at(st, now_us()), st}
   def handle_call({:solo, slots}, _from, st), do: {:reply, :ok, save(%{st | solo: slots})}
   def handle_call(:slots, _from, st), do: {:reply, st.slots, st}
+  def handle_call(:controls, _from, st), do: {:reply, st.controls, st}
+
+  def handle_call({:solo_add, slot}, _from, st),
+    do: {:reply, :ok, save(%{st | solo: Enum.uniq(st.solo ++ [slot])})}
+
+  def handle_call({:unsolo, slot}, _from, st),
+    do: {:reply, :ok, save(%{st | solo: List.delete(st.solo, slot)})}
+
+  def handle_call({:mute, :all}, _from, st),
+    do: {:reply, :ok, save(%{st | muted: MapSet.union(st.muted, MapSet.new(Map.keys(st.slots)))})}
+
+  def handle_call({:mute, slot}, _from, st),
+    do: {:reply, :ok, save(%{st | muted: MapSet.put(st.muted, slot)})}
+
+  def handle_call({:unmute, :all}, _from, st),
+    do: {:reply, :ok, save(%{st | muted: MapSet.new()})}
+
+  def handle_call({:unmute, slot}, _from, st),
+    do: {:reply, :ok, save(%{st | muted: MapSet.delete(st.muted, slot)})}
+
+  def handle_call({:set_control, key, value}, _from, st),
+    do: {:reply, :ok, save(%{st | controls: Map.put(st.controls, key, value)})}
+
+  def handle_call({:set_cycle, cycle}, _from, st) do
+    {:reply, :ok, save(%{st | ref_cycle: cycle, ref_time: now_us(), cursor: to_frac(cycle)})}
+  end
+
+  def handle_call({:nudge, us}, _from, st), do: {:reply, :ok, save(%{st | nudge_us: us})}
 
   def handle_call({:setcps, cps}, _from, st) do
     now = now_us()
@@ -405,15 +475,16 @@ defmodule Ebb.Clock do
     end
   end
 
-  defp active(%{solo: [], slots: slots}), do: Map.to_list(slots)
-  defp active(%{solo: solo, slots: slots}), do: Enum.filter(slots, fn {k, _} -> k in solo end)
+  defp active(%{solo: solo, slots: slots, muted: muted}) do
+    Enum.filter(slots, fn {k, _} -> (solo == [] or k in solo) and not MapSet.member?(muted, k) end)
+  end
 
   # Queries every slot for `span`, each in its own process, in parallel and
   # within the time and memory limits. Every packet is built before any is
   # sent, so a failure part-way through sends nothing and the fallback
   # pattern can take the whole span.
   defp query_slots(pats, span, st) do
-    ctx = Map.take(st, [:cps, :latency_us, :ref_cycle, :ref_time])
+    ctx = Map.take(st, [:cps, :latency_us, :nudge_us, :controls, :ref_cycle, :ref_time])
     funs = Map.new(pats, fn {slot, pat} -> {slot, fn -> packets(pat, span, ctx) end} end)
 
     funs
@@ -457,7 +528,7 @@ defmodule Ebb.Clock do
   defp packets(pat, span, st) do
     haps =
       pat
-      |> Pattern.query(State.new(span, %{cps: st.cps}))
+      |> Pattern.query(State.new(span, Map.put(st.controls, :cps, st.cps)))
       |> Enum.filter(&Hap.has_onset?/1)
 
     keys = for %Hap{value: %{} = v} <- haps, k <- Map.keys(v), uniq: true, do: k
@@ -491,7 +562,7 @@ defmodule Ebb.Clock do
 
   defp hap_packet(hap, st) do
     onset = F.to_float(hap.whole.begin)
-    packet_at(hap, onset, round(time_at(st, onset)) + st.latency_us, st)
+    packet_at(hap, onset, round(time_at(st, onset)) + st.latency_us + st.nudge_us, st)
   end
 
   defp packet_at(hap, onset, time, st) do

@@ -104,6 +104,10 @@ defmodule Ebb.Live do
   @doc "Plays only the given slot(s); `solo []` plays all again."
   def solo(slots), do: Clock.solo(slots)
   def unsolo, do: Clock.solo([])
+  @doc "Mutes a slot (`mute :d1`), or every playing slot (`mute :all`); it keeps its pattern."
+  def mute(slot), do: Clock.mute(slot)
+  @doc "Unmutes a slot, or `:all`."
+  def unmute(slot), do: Clock.unmute(slot)
   @doc "The current cycle position."
   def now, do: Clock.cycle()
 
