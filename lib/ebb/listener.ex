@@ -38,6 +38,9 @@ defmodule Ebb.Listener do
   require Logger
   alias Ebb.{Clock, Mini, OSC, Pattern}
 
+  # Literal atoms, so they exist whenever this module is loaded.
+  @dslots Map.new(1..16, &{"d#{&1}", :"d#{&1}"})
+
   def start_link(opts \\ []),
     do: GenServer.start_link(__MODULE__, opts, name: Keyword.get(opts, :name, __MODULE__))
 
@@ -142,8 +145,8 @@ defmodule Ebb.Listener do
     name = to_string(k)
     name = if name =~ ~r/^\d+$/, do: "d" <> name, else: name
 
-    if name =~ ~r/^d([1-9]|1[0-6])$/ do
-      String.to_existing_atom(name)
+    if Map.has_key?(@dslots, name) do
+      @dslots[name]
     else
       clock |> Clock.slots() |> Map.keys() |> Enum.find(&(to_string(&1) == name))
     end

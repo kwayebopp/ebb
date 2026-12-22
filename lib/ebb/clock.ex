@@ -403,8 +403,12 @@ defmodule Ebb.Clock do
       end)
 
     case packets do
-      {:ok, packets} -> Enum.each(packets, &:gen_udp.send(st.socket, st.addr, st.port, &1))
-      {:error, msg} -> Logger.error("ebb: once failed: #{msg}")
+      {:ok, packets} ->
+        Enum.each(packets, &:gen_udp.send(st.socket, st.addr, st.port, &1))
+
+      {:error, msg} ->
+        Logger.error("ebb: once failed: #{msg}")
+        publish(%{event: "failed", slot: nil, message: msg})
     end
 
     {:noreply, st}
@@ -510,6 +514,7 @@ defmodule Ebb.Clock do
     case Map.get(st.history, slot, []) do
       [prev | older] ->
         Logger.error("ebb: #{inspect(slot)} failed: #{msg}; back to its previous pattern")
+        publish(%{event: "failed", slot: slot, message: msg <> "; back to its previous pattern"})
 
         st = %{
           st
@@ -521,6 +526,7 @@ defmodule Ebb.Clock do
 
       [] ->
         Logger.error("ebb: #{inspect(slot)} stopped: #{msg}")
+        publish(%{event: "stopped", slot: slot, message: msg})
         %{st | slots: Map.delete(st.slots, slot), history: Map.delete(st.history, slot)}
     end
   end
@@ -547,14 +553,23 @@ defmodule Ebb.Clock do
         st
       else
         if guess = Ebb.Controls.did_you_mean(key) do
-          Logger.warning(
-            "ebb: #{inspect(slot)} warning: unknown control #{inspect(key)} (did you mean #{inspect(guess)}?)"
-          )
+          msg = "unknown control #{inspect(key)} (did you mean #{inspect(guess)}?)"
+          Logger.warning("ebb: #{inspect(slot)} warning: #{msg}")
+          publish(%{event: "warning", slot: slot, message: msg})
         end
 
         %{st | warned: MapSet.put(st.warned, {slot, key})}
       end
     end)
+  end
+
+  # Tells subscribers (Ebb.Server connections) what happened to a slot.
+  defp publish(event) do
+    if Process.whereis(Ebb.Events) do
+      Registry.dispatch(Ebb.Events, :slots, fn subs ->
+        for {pid, _} <- subs, do: send(pid, {:ebb_event, event})
+      end)
+    end
   end
 
   defp forget_warnings(warned, slot),
