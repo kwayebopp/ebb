@@ -36,32 +36,40 @@ defmodule Ebb.Live do
     @doc "Slot `#{name}`: `#{name} pattern`, `#{name} do ... end`, or bare `#{name}` for the slot name."
     defmacro unquote(name)(), do: unquote(name)
 
-    defmacro unquote(name)(arg), do: Ebb.Live.__slot__(unquote(name), arg)
+    defmacro unquote(name)(arg), do: Ebb.Live.__slot__(unquote(name), arg, __CALLER__)
   end
 
   @doc false
-  def __slot__(slot, do: block) do
+  def __slot__(slot, [do: block], caller) do
     layers =
       case block do
         {:__block__, _, exprs} -> exprs
         expr -> [expr]
       end
 
-    quote do: Ebb.Live.play(unquote(slot), Ebb.Pattern.stack(unquote(layers)))
+    __slot__(slot, quote(do: Ebb.Pattern.stack(unquote(layers))), caller)
   end
 
-  def __slot__(slot, arg), do: quote(do: Ebb.Live.play(unquote(slot), unquote(arg)))
+  def __slot__(slot, arg, caller) do
+    where = {caller.file, caller.line}
+    quote do: Ebb.Live.__play__(unquote(slot), unquote(arg), unquote(where))
+  end
 
   @doc """
   Plays `pat` in `slot`. On a parse or query error it prints one line to
   stderr and returns `:error`; the old pattern keeps playing.
   """
-  def play(slot, pat) do
+  def play(slot, pat), do: __play__(slot, pat, nil)
+
+  @doc false
+  # `where` is the `{file, line}` of the call, for Ebb.Eval's errors.
+  def __play__(slot, pat, where) do
     case Clock.play(slot, pat) do
       :ok ->
-        :ok
+        Ebb.Eval.note({:slot, slot}, where)
 
       {:error, msg} ->
+        Ebb.Eval.note({:rejected, slot, "#{inspect(slot)} not changed: #{msg}"}, where)
         IO.puts(:stderr, "ebb: #{inspect(slot)} not changed: #{msg}")
         :error
     end
@@ -92,6 +100,7 @@ defmodule Ebb.Live do
         :ok
 
       {:error, msg} ->
+        Ebb.Eval.note({:rejected, nil, "once: #{msg}"})
         IO.puts(:stderr, "ebb: once: #{msg}")
         :error
     end
@@ -111,7 +120,33 @@ defmodule Ebb.Live do
   @doc "The current cycle position."
   def now, do: Clock.cycle()
 
+  @doc """
+  Evaluates `code` for an editor, as if typed at the prompt. Never raises.
+
+  `source` names the code in error messages, `line` is the 0-based line of
+  that source the code starts on, and `gen` is the editor's own number for
+  this evaluation, returned as given.
+
+      eval_source(~S|d1 s("bd sn")|, "dilla.exs", 6, 3)
+      #=> %{ok: true, slots: ["d1"], value: ":ok", output: "", gen: 3,
+      #=>   error: nil, errors: []}
+      eval_source(~S|d1 "bd ["|, "dilla.exs", 6, 4)
+      #=> %{ok: false, slots: [], value: nil, output: "", gen: 4,
+      #=>   error: "dilla.exs:7: :d1 not changed: ...",
+      #=>   errors: [%{slot: "d1", line: 6, message: ":d1 not changed: ..."}]}
+
+  `slots` lists the slots the code played, also when a later line failed,
+  and `output` is what it printed. `line` in `errors` is 0-based, or nil when
+  unknown; for `p` and `once` it is where the statement starts.
+  Code still running after 10 s is stopped. Patterns that fail on a later
+  cycle are reported as pattern server events (see docs/protocol.md).
+  """
+  def eval_source(code, source \\ "editor", line \\ 0, gen \\ nil),
+    do: Ebb.Eval.eval(code, source, line, gen)
+
   defp no_clock do
+    Ebb.Eval.note({:rejected, nil, "the clock is not running"})
+
     IO.puts(
       :stderr,
       "ebb: the clock is not running (start it with Ebb.Clock.start_link/1)"

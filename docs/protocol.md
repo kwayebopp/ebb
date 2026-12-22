@@ -53,6 +53,9 @@ Ebb pushes these, with no `id`, when a playing slot goes wrong:
 
 `failed` with `"slot": null` is a `once` that failed.
 
+Plink's `plink --listen` pushes events in the same form
+([shared description](https://github.com/kwayebopp/plink/blob/main/docs/listen.md#problems-while-playing)).
+
 ## Pattern trees
 
 | Tree | Means |

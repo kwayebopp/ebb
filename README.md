@@ -187,6 +187,44 @@ The full format is in [docs/protocol.md](docs/protocol.md). Set
 `server_listen: false` to turn it off; to listen beyond loopback, set
 `server_host` and `server_token`.
 
+## Playing from an editor (no prompt)
+
+`bin/ebb` runs Ebb without an `iex` prompt. It keeps playing whether or not
+an editor is connected; Ctrl+C or a TERM signal stops it, and SuperDirt with
+it. `bin/ebb-eval` sends it Elixir code on stdin and prints one line of JSON:
+
+```sh
+bin/ebb
+echo 'd1 s("bd*2 sd")' | bin/ebb-eval --source set.exs --line 6 --gen 3
+```
+
+```json
+{"ok": true, "slots": ["d1"], "value": ":ok", "output": "", "gen": 3, "error": null, "errors": []}
+```
+
+- All options are optional. `--source` names the code in error messages,
+  `--line` is the 0-based line the code starts on, and `--gen` is a number
+  of your own, returned in the reply.
+- Every reply has all of these fields. Plink's `plink --listen` replies the
+  same way, and
+  [its docs](https://github.com/kwayebopp/plink/blob/main/docs/listen.md#evaluating)
+  describe the fields for both projects. For `p` and `once`, the line of an
+  error is where their statement starts.
+- A pattern that is rejected (its slot keeps the old one) doesn't stop the
+  code after it. Any other error does.
+- It exits 0 if the code worked and 1 if it failed. It exits 2, with a
+  message on stderr and no JSON, if Ebb could not be reached or the options
+  are wrong.
+- Variables and imports last from one evaluation to the next, as in `iex`.
+  Code still running after 10 seconds is stopped.
+- To see patterns that fail on a later cycle, stay connected to the pattern
+  server, which sends each failure as a line of JSON: `nc 127.0.0.1 6013`
+  (see [events](docs/protocol.md#events)).
+
+The node is `ebb@127.0.0.1`; set `EBB_NODE` for both scripts to change it. It
+accepts connections from this machine only, from programs that can read your
+`~/.erlang.cookie`. Inside a node you can call `eval_source/4` directly.
+
 ## Mini-notation
 
 | Syntax | Meaning |

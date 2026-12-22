@@ -1,0 +1,20 @@
+#!/bin/sh
+# Runs Ebb without a prompt, for an editor to play through bin/ebb-eval.
+#
+# Usage: bin/ebb [mix run options]
+#
+# The node is ebb@127.0.0.1 (set EBB_NODE to change it) and accepts
+# connections from this machine only, authenticated by ~/.erlang.cookie.
+# Stop it with Ctrl+C or a TERM signal; SuperDirt stops with it.
+
+cd "$(dirname "$0")/.." || exit 1
+export ERL_EPMD_ADDRESS="${ERL_EPMD_ADDRESS:-127.0.0.1}"
+
+# bin/ebb-eval uses erl_call, which Erlang ships but may not put on the PATH.
+root=$(erl -noshell -eval 'io:put_chars(code:root_dir()), halt().') || exit 1
+mkdir -p _build
+for f in "$root"/lib/erl_interface-*/bin/erl_call; do ln -sf "$f" _build/erl_call; done
+
+exec elixir --name "${EBB_NODE:-ebb@127.0.0.1}" \
+  --erl "+Bd -kernel inet_dist_use_interface {127,0,0,1}" \
+  -S mix run --no-halt "$@"
