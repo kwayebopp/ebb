@@ -62,6 +62,7 @@ defmodule Ebb.OSC do
 
   defp encode_arg(i) when is_integer(i), do: {"i", <<i::signed-32>>}
   defp encode_arg(f) when is_float(f), do: {"f", <<f::float-32>>}
+  defp encode_arg({:double, f}) when is_number(f), do: {"d", <<f / 1::float-64>>}
   defp encode_arg(true), do: {"T", <<>>}
   defp encode_arg(false), do: {"F", <<>>}
   defp encode_arg(nil), do: {"N", <<>>}
@@ -104,6 +105,8 @@ defmodule Ebb.OSC do
   defp decode_args([], _), do: []
   defp decode_args(["i" | t], <<i::signed-32, rest::binary>>), do: [i | decode_args(t, rest)]
   defp decode_args(["f" | t], <<f::float-32, rest::binary>>), do: [f | decode_args(t, rest)]
+  defp decode_args(["d" | t], <<f::float-64, rest::binary>>), do: [f | decode_args(t, rest)]
+  defp decode_args(["h" | t], <<i::signed-64, rest::binary>>), do: [i | decode_args(t, rest)]
   defp decode_args(["T" | t], rest), do: [true | decode_args(t, rest)]
   defp decode_args(["F" | t], rest), do: [false | decode_args(t, rest)]
   defp decode_args(["N" | t], rest), do: [nil | decode_args(t, rest)]

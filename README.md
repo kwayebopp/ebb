@@ -44,6 +44,7 @@ Everything comes from `use Ebb`.
 | `cps 0.5` / `setcps 0.5` / `setbpm 120` | sets the tempo (bpm counts 4 beats per cycle, or pass a second argument); `cps()` reads it |
 | `once pattern` | plays cycle 0 of the pattern once, starting now |
 | `solo :d1` / `unsolo()` | plays only some slots |
+| `mute :d1` / `unmute :d1` | silences a slot but keeps its pattern (`:all` for every slot) |
 | `now()` | returns the current cycle |
 
 ```elixir
@@ -132,6 +133,38 @@ Some mistakes would otherwise make no sound and no message, so Ebb names them:
   (Elixir needs the `()` on `s()` in a pipe.)
 - **Controls chain** with structure from the left:
   `s("bd sd") |> n("<0 3>") |> lpf(800) |> room(0.3)`.
+
+## OSC control (Tidal's protocol)
+
+Ebb listens on UDP `127.0.0.1:6010`, Tidal's control port, for the messages
+Tidal's own stream understands (`Sound.Tidal.Stream.Listen`). Controllers
+that already drive Tidal, such as TouchOSC, Open Stage Control, Max or Pd,
+drive Ebb as they are.
+
+| Message | Does |
+|---|---|
+| `/ctrl name value` | sets an external control, read with `cf("name", default)`, `ci`, `cs` or `cp` |
+| `/mute id`, `/unmute id`, `/muteAll`, `/unmuteAll` | mutes slots; they keep their patterns |
+| `/solo id`, `/unsolo id`, `/unsoloAll` | solos slots |
+| `/silence id`, `/hush` | stops a slot, or everything |
+| `/setcps x`, `/setbpm x` | sets the tempo |
+| `/setCycle x`, `/resetCycles` | jumps the cycle count |
+| `/nudgeAll seconds` | shifts every event in time |
+
+Ids follow Tidal: `1` (or `"1"`, or `"d1"`) is `d1`, and any other name
+matches a slot played with `p(name, ...)`.
+
+```elixir
+d1 s("bd*4") |> lpf(cf("knob", 0.5) |> mul(4000))   # a fader on /ctrl knob
+d2 s(cp("beat"))      # /ctrl beat "hh*2 [~ cp]" swaps the rhythm
+```
+
+`cf`, `ci`, `cs` and `cp` are Tidal's `cF`, `cI`, `cS` and `cP`, with the name
+first. A string sent with `/ctrl` is read as mini-notation, so a controller
+can send whole rhythms. These messages only control playback; they never run
+code. Set `ctrl_port` or `ctrl_host` in `config/config.exs`, or
+`ctrl_listen: false` to turn the listener off. If the port is taken (Tidal is
+running, say), Ebb logs it and carries on without listening.
 
 ## Mini-notation
 

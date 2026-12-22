@@ -397,5 +397,52 @@ defmodule Ebb.Extras do
     stack([euclid(pat, pulses, steps), euclid(reify(other), inverse, steps)])
   end
 
+  # -- external controls (Tidal's cF, cI, cS, cP) ------------------------------
+
+  @doc """
+  A number set from outside, by OSC `/ctrl name value` (see `Ebb.Listener`)
+  or `Ebb.Clock.set_control/3`; `default` until one arrives. Tidal's
+  `cF default "name"` is `cf("name", default)` here:
+
+      d1 s("bd*4") |> lpf(cf("knob", 0.5) |> mul(4000))
+  """
+  def cf(name, default \\ 0.0), do: external(name, default, &float_or_nil/1)
+
+  @doc "As `cf/2`, rounded down to an integer."
+  def ci(name, default \\ 0), do: external(name, default, &int_or_nil/1)
+
+  @doc "A string control (as Tidal's `cS`)."
+  def cs(name, default \\ ""), do: external(name, default, &if(is_binary(&1), do: &1))
+
+  @doc """
+  A whole pattern sent as a mini-notation string, silent until one arrives
+  (as Tidal's `cP`): `/ctrl beat "bd*2 [~ sd]"` with `d1 s(cp("beat"))`.
+  """
+  def cp(name), do: external(name, :none, & &1)
+
+  defp external(name, default, conv) do
+    key = to_string(name)
+
+    Ebb.Pattern.new(fn st ->
+      source =
+        case Map.get(st.controls, key) do
+          nil when default == :none -> silence()
+          nil -> pure(default)
+          %Ebb.Pattern{} = p -> p
+          v -> pure(v)
+        end
+
+      source |> fmap(conv) |> remove_nils() |> query(st)
+    end)
+  end
+
+  defp float_or_nil(v) when is_number(v), do: v / 1
+  defp float_or_nil(%F{} = v), do: F.to_float(v)
+  defp float_or_nil(_), do: nil
+
+  defp int_or_nil(v) when is_number(v), do: Kernel.floor(v)
+  defp int_or_nil(%F{} = v), do: v |> F.floor() |> F.to_number()
+  defp int_or_nil(_), do: nil
+
   defp truthy?(v), do: v not in [false, nil, 0, 0.0, "0", "f", "false", "~"]
 end
