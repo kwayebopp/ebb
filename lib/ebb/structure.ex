@@ -118,20 +118,50 @@ defmodule Ebb.Structure do
   @doc "`swing_by(1/3, n)`."
   def swing(pat, n), do: swing_by(pat, F.new(1, 3), n)
 
-  @doc "Applies `f` to the part of each cycle between `a` and `b` (0..1)."
+  @doc """
+  Applies `f` to the part of each cycle from `a` up to (not including) `b`,
+  as Tidal's `within`: `f` sees the whole pattern, and only its events that
+  start inside the window are kept.
+  """
   def within(pat, a, b, f) do
     pat = reify(pat)
-    f = to_fun(f)
+    inside? = window(a, b, :exclusive)
+    stack([filter_haps(to_fun(f).(pat), inside?), filter_haps(pat, &(not inside?.(&1)))])
+  end
+
+  @doc """
+  Tidal's `within'`: zooms into the window, applies `f` there, and squeezes
+  the result back into the window, so `within_(0, 0.5, &fast(&1, 2))` plays
+  the first half twice and nothing spills outside it.
+  """
+  def within_(pat, a, b, f) do
+    pat = reify(pat)
+    inside? = window(a, b, :exclusive)
+
+    stack([
+      pat |> zoom(a, b) |> to_fun(f).() |> compress(a, b) |> filter_haps(inside?),
+      filter_haps(pat, &(not inside?.(&1)))
+    ])
+  end
+
+  @doc """
+  Strudel's `within`: picks the events that start between `a` and `b`
+  (both included), then applies `f` to just those.
+  """
+  def within_split(pat, a, b, f) do
+    pat = reify(pat)
+    inside? = window(a, b, :inclusive)
+    stack([to_fun(f).(filter_haps(pat, inside?)), filter_haps(pat, &(not inside?.(&1)))])
+  end
+
+  defp window(a, b, ends) do
     a = F.new(a)
     b = F.new(b)
 
-    inside? = fn h ->
+    fn h ->
       pos = h |> Hap.whole_or_part() |> Map.fetch!(:begin) |> F.cycle_pos()
-      F.gte?(pos, a) and F.lt?(pos, b)
+      F.gte?(pos, a) and if(ends == :inclusive, do: F.lte?(pos, b), else: F.lt?(pos, b))
     end
-
-    # As Tidal: f first, then keep what lands inside (so a fast f can't spill past b)
-    stack([filter_haps(f.(pat), inside?), filter_haps(pat, &(not inside?.(&1)))])
   end
 
   # -- chunks --------------------------------------------------------------------------
