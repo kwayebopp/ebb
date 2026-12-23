@@ -496,7 +496,10 @@ defmodule Ebb.Clock do
       |> Map.take([:cps, :latency_us, :nudge_us, :controls, :ref_cycle, :ref_time])
       |> Map.put(:feeds, feeds())
 
-    funs = Map.new(pats, fn {slot, pat} -> {slot, fn -> packets(pat, span, ctx) end} end)
+    funs =
+      Map.new(pats, fn {slot, pat} ->
+        {slot, fn -> packets(pat, span, Map.put(ctx, :orbit, default_orbit(slot))) end}
+      end)
 
     funs
     |> run_limited(st.query_ms, st.query_max_heap)
@@ -538,11 +541,25 @@ defmodule Ebb.Clock do
     end
   end
 
+  # As Tidal: each d-slot has an orbit of its own, so its room, delay and other
+  # global effects leave the other slots alone. SuperDirt is started with 12.
+  @orbits Map.new(1..16, &{:"d#{&1}", rem(&1 - 1, 12)})
+
+  defp default_orbit(slot), do: @orbits[slot]
+
+  defp put_orbit(hap, nil), do: hap
+
+  defp put_orbit(hap, orbit) do
+    controls = Ebb.Controls.sound_value(hap.value)
+    if controls[:orbit] == nil, do: %{hap | value: Map.put(controls, :orbit, orbit)}, else: hap
+  end
+
   defp packets(pat, span, st) do
     haps =
       pat
       |> Pattern.query(State.new(span, Map.put(st.controls, :cps, st.cps)))
       |> Enum.filter(&Hap.has_onset?/1)
+      |> Enum.map(&put_orbit(&1, st.orbit))
 
     keys = for %Hap{value: %{} = v} <- haps, k <- Map.keys(v), uniq: true, do: k
     {:ok, Enum.map(haps, &hap_packet(&1, st)), keys}
@@ -627,7 +644,8 @@ defmodule Ebb.Clock do
       event: "note",
       s: text(controls[:s]),
       n: number(controls[:n], nil),
-      note: number(controls[:note], nil)
+      note: number(controls[:note], nil),
+      orbit: controls[:orbit] |> number(0) |> floor()
     }
   end
 
