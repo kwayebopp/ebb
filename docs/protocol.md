@@ -104,8 +104,8 @@ are the rules for stopping and for slow clients. `s`, `n` and `note` are what
 SuperDirt gets, or `null`. For a synth, `n` is the pitch when `note` is `null`,
 in semitones from middle C; for samples it is the sample number. A chord is
 one message per note. `orbit` is the SuperDirt orbit it plays on, a whole
-number: `d1` to `d12` have 0 to 11 and `d13` to `d16` 0 to 3, unless the
-pattern sets its own; anything else has 0. `octave`, `speed` and other controls that change the
+number: 0 to 11 for `d1` to `d12`, and 0 for anything else, unless the pattern
+sets its own. `octave`, `speed` and other controls that change the
 pitch are not counted in.
 
 ## Pattern trees

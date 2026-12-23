@@ -287,15 +287,15 @@ Booting takes about 15 to 30 seconds, mostly loading samples.
 
 ### Orbits
 
-As in Tidal, each `d` slot plays on a SuperDirt orbit of its own: `d1` on 0,
-`d2` on 1, up to `d12` on 11, and `d13` to `d16` on 0 to 3. SuperDirt has one
+As in Tidal, `d1` to `d12` each play on a SuperDirt orbit of their own: `d1` on
+0, `d2` on 1, up to `d12` on 11. SuperDirt has one
 `room`, `delay` and other global effects per orbit, so one slot's reverb leaves
 the others alone. `cut` groups work within an orbit too, so they don't reach
 across slots.
 
 A pattern's own `orbit` wins: put slots that should share effects or `cut`
-groups on the same one, such as `d2 s("hh*8") |> orbit(0)`. Slots with other
-names, and `once`, play on orbit 0.
+groups on the same one, such as `d2 s("hh*8") |> orbit(0)`. `d13` to
+`d16`, slots with other names and `once` play on orbit 0, along with `d1`.
 
 ### Troubleshooting
 

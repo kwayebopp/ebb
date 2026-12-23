@@ -242,7 +242,7 @@ defmodule Ebb.HighlightTest do
     assert {:error, :timeout} = next(notes, 200)
   end
 
-  test "each d-slot has its own orbit, unless the pattern sets one", %{port: port, dirt: dirt} do
+  test "d1 to d12 have their own orbits, unless the pattern sets one", %{port: port, dirt: dirt} do
     notes = connect(port)
     assert %{"ok" => true} = ask(notes, %{op: "notes", on: true})
 
@@ -250,7 +250,7 @@ defmodule Ebb.HighlightTest do
     d1 "a"
     d2 s("b")
     d12 s("c")
-    d13 s("d")
+    d14 s("d")
     d3 s("e") |> orbit(7)
     d4 stack([s("f") |> orbit(0), s("g")])
     p :drums, s("h")
@@ -270,8 +270,8 @@ defmodule Ebb.HighlightTest do
         {args["s"], args["orbit"]}
       end)
 
-    # nothing is sent for a named slot
-    assert sent == Map.merge(expected, %{"h" => nil, "i" => 2.5})
+    # nothing is sent for d13 to d16 or a named slot
+    assert sent == Map.merge(expected, %{"d" => nil, "h" => nil, "i" => 2.5})
     # and the pattern itself is unchanged
     assert [%{value: %{s: "b"} = value}] = Clock.slots()[:d2] |> Pattern.first_cycle()
     refute Map.has_key?(value, :orbit)

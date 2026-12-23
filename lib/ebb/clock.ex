@@ -541,9 +541,10 @@ defmodule Ebb.Clock do
     end
   end
 
-  # As Tidal: each d-slot has an orbit of its own, so its room, delay and other
-  # global effects leave the other slots alone. SuperDirt is started with 12.
-  @orbits Map.new(1..16, &{:"d#{&1}", rem(&1 - 1, 12)})
+  # As Tidal: d1 to d12 each have an orbit of their own, so a slot's room, delay
+  # and other global effects leave the others alone. SuperDirt is started with
+  # 12, so other slots send none and play on 0.
+  @orbits Map.new(1..12, &{:"d#{&1}", &1 - 1})
 
   defp default_orbit(slot), do: @orbits[slot]
 
