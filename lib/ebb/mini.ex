@@ -45,8 +45,28 @@ defmodule Ebb.Mini do
   @doc "Parses mini-notation into a pattern. Raises `Ebb.Mini.ParseError`."
   @spec parse!(String.t()) :: P.t()
   def parse!(code) when is_binary(code) do
-    code |> ast!() |> compile() |> Map.fetch!(:pat)
+    ast = ast!(code)
+
+    ast =
+      case Ebb.Source.position(code) do
+        nil -> ast
+        position -> relocate(ast, &Ebb.Source.location(code, position, &1))
+      end
+
+    compile(ast).pat
   end
+
+  # Turns each word's byte range into its place in the source.
+  defp relocate({:atom, value, loc}, f), do: {:atom, value, f.(loc)}
+  defp relocate(node, f) when is_list(node), do: Enum.map(node, &relocate(&1, f))
+
+  defp relocate(node, f) when is_map(node),
+    do: Map.new(node, fn {k, v} -> {k, relocate(v, f)} end)
+
+  defp relocate(node, f) when is_tuple(node),
+    do: node |> Tuple.to_list() |> relocate(f) |> List.to_tuple()
+
+  defp relocate(node, _f), do: node
 
   @doc "Parses mini-notation, returning `{:ok, pattern}` or `{:error, message}`."
   def parse(code) do
@@ -392,12 +412,7 @@ defmodule Ebb.Mini do
 
   defp compile({:rest, _loc}), do: info(P.silence())
 
-  defp compile({:atom, value, {from, to}}) do
-    value
-    |> P.pure()
-    |> P.with_context(&Map.update(&1, :locations, [{from, to}], fn l -> [{from, to} | l] end))
-    |> info()
-  end
+  defp compile({:atom, value, loc}), do: value |> P.pure() |> P.with_locations([loc]) |> info()
 
   defp compile({:seq, elements, marked}) do
     children = Enum.map(elements, &compile_element/1)

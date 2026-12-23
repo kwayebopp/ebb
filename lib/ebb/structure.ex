@@ -339,7 +339,10 @@ defmodule Ebb.Structure do
     with_haps(reify(pat), fn haps, _ ->
       haps
       |> Enum.group_by(&{&1.whole, &1.part})
-      |> Enum.map(fn {{w, p}, hs} -> Hap.new(w, p, Enum.map(hs, & &1.value)) end)
+      |> Enum.map(fn {{w, p}, hs} ->
+        context = hs |> Enum.map(& &1.context) |> Enum.reduce(&Hap.combine_context(&2, &1))
+        Hap.new(w, p, Enum.map(hs, & &1.value), context)
+      end)
       |> Enum.sort_by(&{F.to_float(&1.part.begin), F.to_float(&1.part.end)})
     end)
   end

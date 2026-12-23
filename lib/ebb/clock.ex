@@ -95,7 +95,7 @@ defmodule Ebb.Clock do
   defp limited(fun) do
     max_heap = Application.get_env(:ebb, :query_max_heap, 25_000_000)
 
-    case run_limited(%{check: fun}, @check_ms, max_heap) do
+    case run_limited(%{check: Ebb.Source.carry(fun)}, @check_ms, max_heap) do
       %{check: {:error, {:timeout, _}}} ->
         {:error, "took longer than #{@check_ms} ms to compute cycle 0; is the pattern too heavy?"}
 
@@ -395,6 +395,7 @@ defmodule Ebb.Clock do
   @impl true
   def handle_cast({:once, haps}, st) do
     start = now_us()
+    st = Map.put(st, :feeds, feeds())
 
     packets =
       guarded(fn ->
@@ -406,7 +407,7 @@ defmodule Ebb.Clock do
 
     case packets do
       {:ok, packets} ->
-        Enum.each(packets, &:gen_udp.send(st.socket, st.addr, st.port, &1))
+        send_packets(packets, nil, st)
 
       {:error, msg} ->
         Logger.error("ebb: once failed: #{msg}")
@@ -490,7 +491,11 @@ defmodule Ebb.Clock do
   # sent, so a failure part-way through sends nothing and the fallback
   # pattern can take the whole span.
   defp query_slots(pats, span, st) do
-    ctx = Map.take(st, [:cps, :latency_us, :nudge_us, :controls, :ref_cycle, :ref_time])
+    ctx =
+      st
+      |> Map.take([:cps, :latency_us, :nudge_us, :controls, :ref_cycle, :ref_time])
+      |> Map.put(:feeds, feeds())
+
     funs = Map.new(pats, fn {slot, pat} -> {slot, fn -> packets(pat, span, ctx) end} end)
 
     funs
@@ -508,7 +513,7 @@ defmodule Ebb.Clock do
   defp reason_message(msg), do: msg
 
   defp play_result(slot, {:ok, packets, keys}, _span, st) do
-    Enum.each(packets, &:gen_udp.send(st.socket, st.addr, st.port, &1))
+    send_packets(packets, slot, st)
     warn_unknown(slot, keys, st)
   end
 
@@ -565,6 +570,81 @@ defmodule Ebb.Clock do
     end)
   end
 
+  # Each packet comes with what to tell the connections that asked, as
+  # `{feed, event}` pairs.
+  defp send_packets(packets, slot, st) do
+    Enum.each(packets, fn {packet, _} ->
+      :gen_udp.send(st.socket, st.addr, st.port, packet)
+    end)
+
+    packets
+    |> Enum.flat_map(&elem(&1, 1))
+    |> Enum.group_by(&elem(&1, 0), &Map.put(elem(&1, 1), :slot, slot))
+    |> Enum.each(fn {feed, events} ->
+      Registry.dispatch(Ebb.Events, feed, fn subs ->
+        for {pid, _} <- subs, do: send(pid, {:ebb_feed, events})
+      end)
+    end)
+  end
+
+  # The feeds someone listens to. Nothing is computed for the others.
+  defp feeds do
+    if Process.whereis(Ebb.Events),
+      do: Enum.filter([:highlights, :notes], &(Registry.lookup(Ebb.Events, &1) != [])),
+      else: []
+  end
+
+  defp feed_events(_hap, _time, %{feeds: []}), do: []
+
+  # `time` is the packet's own, moved by `nudge` as SuperDirt moves the sound.
+  defp feed_events(hap, time, st) do
+    controls = Ebb.Controls.sound_value(hap.value)
+
+    common = %{
+      time: time / 1_000_000 + number(controls[:nudge], 0),
+      dur: seconds(hap, controls, st),
+      color: text(controls[:color])
+    }
+
+    for feed <- st.feeds,
+        event = feed_event(feed, hap, controls),
+        do: {feed, Map.merge(common, event)}
+  end
+
+  # The words of evaluated code that made this event (see Ebb.Source).
+  defp feed_event(:highlights, hap, _controls) do
+    ranges =
+      for {source, gen, line, from, to} <- Map.get(hap.context, :locations, []),
+          uniq: true,
+          do: [source, gen, line, from, to]
+
+    if ranges != [], do: %{event: "highlight", ranges: ranges}
+  end
+
+  # What sounds, as SuperDirt gets it.
+  defp feed_event(:notes, _hap, controls) do
+    %{
+      event: "note",
+      s: text(controls[:s]),
+      n: number(controls[:n], nil),
+      note: number(controls[:note], nil)
+    }
+  end
+
+  defp text(nil), do: nil
+  defp text(value), do: value |> osc_value() |> to_string()
+
+  # How long the event sounds: `duration` (in cycles) replaces its own length,
+  # and `clip` and `legato` scale it.
+  defp seconds(hap, controls, st) do
+    cycles = number(controls[:duration], F.to_float(Hap.duration(hap)))
+    cycles * number(controls[:clip], 1) * number(controls[:legato], 1) / st.cps
+  end
+
+  defp number(%F{} = f, _default), do: F.to_float(f)
+  defp number(n, _default) when is_number(n), do: n
+  defp number(_, default), do: default
+
   # Tells subscribers (Ebb.Server connections) what happened to a slot.
   defp publish(event) do
     if Process.whereis(Ebb.Events) do
@@ -585,7 +665,7 @@ defmodule Ebb.Clock do
   defp packet_at(hap, onset, time, st) do
     delta = F.to_float(Hap.duration(hap)) / st.cps
     msg = OSC.message("/dirt/play", dirt_args(hap.value, st.cps, onset, delta))
-    OSC.bundle(time, [msg])
+    {OSC.bundle(time, [msg]), feed_events(hap, time, st)}
   end
 
   @doc false
@@ -596,7 +676,8 @@ defmodule Ebb.Clock do
 
     extra =
       params
-      |> Enum.reject(fn {_, v} -> is_nil(v) end)
+      # color is for editors that highlight events, not for the synth
+      |> Enum.reject(fn {k, v} -> is_nil(v) or k == :color end)
       |> Enum.map(fn {k, v} -> {to_string(k), osc_value(v)} end)
       |> Enum.sort()
 

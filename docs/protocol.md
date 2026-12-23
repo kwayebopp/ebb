@@ -29,6 +29,8 @@ A reply is `{"ok": true, ...}` or `{"error": "one line"}`.
 | `query` | `pattern`, `from` (default 0), `to` (default `from + 1`, at most 16 cycles on) | `events`: `[{"begin", "end", "value"}]`, onsets only |
 | `slots` | | `slots`: names; `cps`: the tempo |
 | `functions` | | `functions`: the names a tree may call |
+| `highlights` | `on`: `true` or `false`; `token` if one is set | `ok`; see [Highlights](#highlights) |
+| `notes` | the same | `ok`; see [Notes](#notes) |
 | `ping` | | `version`; `cps`: the tempo |
 
 Slots: `"d1"` to `"d16"` (or the numbers 1 to 16), or a name of letters,
@@ -55,6 +57,54 @@ Ebb pushes these, with no `id`, when a playing slot goes wrong:
 
 Plink's `plink --listen` pushes events in the same form
 ([shared description](https://github.com/kwayebopp/plink/blob/main/docs/listen.md#problems-while-playing)).
+
+## Highlights
+
+An editor can outline each mini-notation word at the moment it sounds. After
+`{"op": "highlights", "on": true}`, Ebb sends that connection one of these for
+each event it plays:
+
+```
+< {"event": "highlight", "slot": "d1", "ranges": [["set.exs", 3, 6, 6, 8]], "time": 1766431200.25, "dur": 0.5, "color": null}
+```
+
+| field | meaning |
+|---|---|
+| `slot` | the slot, or `null` for a `once` |
+| `ranges` | `[source, gen, line, from, to]` for every word that shaped the event |
+| `time` | when the sound starts, in Unix seconds, latency and `nudge` included |
+| `dur` | how long the event lasts, in seconds, after `clip` and `legato` |
+| `color` | the event's `color` control, or `null` |
+
+- `source` and `gen` are the ones given to `bin/ebb-eval` or `eval_source/4`.
+  `line` and the columns are 0-based, columns count code points, and `to` is
+  the column after the word.
+- Only strings in code evaluated with a `gen` are highlighted. Strings with
+  escapes (`\n`) or interpolation are not, nor are strings that code changes
+  before they are parsed, or patterns played as trees.
+- A message comes before its sound, by up to the latency plus one scheduler
+  tick (0.25 s by default). After a `hush`, a few for that long ahead may
+  already have been sent.
+- `"on": false`, or closing the connection, ends them. Other connections never
+  get them. A client that falls behind misses some, and one that stops reading
+  for a second is disconnected.
+
+## Notes
+
+For a piano roll or another display of what plays, send
+`{"op": "notes", "on": true}`. That connection then gets one of these for each
+event sent to SuperDirt, however it was played:
+
+```
+< {"event": "note", "slot": "d1", "time": 1766431200.25, "dur": 0.5, "s": "superpiano", "n": 3, "note": null, "color": null}
+```
+
+`slot`, `time`, `dur` and `color` are as in [Highlights](#highlights), and so
+are the rules for stopping and for slow clients. `s`, `n` and `note` are what
+SuperDirt gets, or `null`. For a synth, `n` is the pitch when `note` is `null`,
+in semitones from middle C; for samples it is the sample number. A chord is
+one message per note. `octave`, `speed` and other controls that change the
+pitch are not counted in.
 
 ## Pattern trees
 

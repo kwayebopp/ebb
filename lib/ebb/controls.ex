@@ -38,7 +38,7 @@ defmodule Ebb.Controls do
     pitch1 pitch2 pitch3 polyTouch portamento progNum rate real sagogo sclap sclaves
     scram scrash seconds semitone slide smear songPtr stepsPerOctave stutterdepth
     stuttertime sustainpedal timescale timescalewin tomdecay tsdelay uid val
-    vcfegint vcoegint xsdelay bank clip duration)a
+    vcfegint vcoegint xsdelay bank clip duration color)a
 
   @aliases %{
     lpf: :cutoff,
@@ -64,7 +64,8 @@ defmodule Ebb.Controls do
     tremdp: :tremolodepth,
     dist: :distort,
     lpenv: :cutoffegint,
-    voi: :voice
+    voi: :voice,
+    colour: :color
   }
 
   for name <- @numeric, name not in [:n, :note] do
