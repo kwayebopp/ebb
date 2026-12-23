@@ -398,6 +398,16 @@ chain with `|>`. Most arguments accept patterns.
 inversion), `chord`, `scale_names` and `chord_names`. `Ebb.Sampling` has
 `chop`, `striate`, `slice`, `splice`, `loop_at` and `fit`.
 
+Chord names take modifiers, applied left to right:
+
+| Modifier | Does | Example |
+|---|---|---|
+| `'i`, `'ii` | inverts, once per `i` | `c'maj'i` is 4 7 12 |
+| `'o` | drops the root an octave | `c'maj'o` is -12 4 7 |
+| `'5` | plays that many notes, going up | `c'maj'5` is 0 4 7 12 16 |
+| `'d2` | drops the second note from the top an octave (jazz's "drop 2"); any number works | `c'maj7'd2` is -5 0 4 11 |
+| `'no5` | leaves out the fifth; any degree works | `c'maj7'no5` is 0 4 11 |
+
 Names ending in `_` (`round_`, `div_`, `and_`, `apply_`, `when_`) avoid
 clashes with Kernel; pattern trees call them by the plain name.
 

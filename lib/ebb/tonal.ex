@@ -15,9 +15,19 @@ defmodule Ebb.Tonal do
       n("<c'maj e'min7'ii>") |> arp("0 1 2 1")
       n("0 2 4") |> mirror()
 
-  A chord is `root'name`, with optional modifiers: `'ii` (inversions, one
-  `i` each), `'o` (drop the root an octave) and `'5` (that many notes,
-  going up through the octaves). `n` and `note` play them as stacks.
+  A chord is `root'name`, with optional modifiers, applied left to right.
+  `n` and `note` play them as stacks.
+
+    * `'ii` - inversions, one `i` each
+    * `'o` - drop the root an octave
+    * `'5` - that many notes, going up through the octaves
+    * `'d2` - drop the second note from the top an octave (any number works)
+    * `'no5` - leave out the fifth. The number is a chord degree: 1, 2, 3, 4,
+      5, 6, 7, 9, 11 or 13. It is the note's degree in the chord as named, so
+      `'i'no1` still leaves out the root.
+
+  `'d` and `'no` change nothing if the chord has no such note, or if `'no`
+  would leave it empty.
   """
 
   import Kernel, except: [struct: 2]
@@ -174,7 +184,12 @@ defmodule Ebb.Tonal do
     with [root, name | mods] <- String.split(x, "'"),
          notes when is_list(notes) <- @chords[name] || @chords[@chord_aliases[name]] do
       r = root_value(root)
-      Enum.reduce(mods, Enum.map(notes, &(&1 + r)), &chord_mod/2)
+      dim7? = (@chord_aliases[name] || name) == "diminished7"
+
+      # each note keeps its degree, for 'no, however it is moved or repeated
+      mods
+      |> Enum.reduce(Enum.map(notes, &{&1 + r, degree(&1, dim7?)}), &chord_mod/2)
+      |> Enum.map(&elem(&1, 0))
     else
       _ -> nil
     end
@@ -188,22 +203,63 @@ defmodule Ebb.Tonal do
     ArgumentError -> 0
   end
 
+  # The chord degree of an offset from the root. The top of a dim7 is a
+  # doubly flattened 7th, though it sounds like a 6th.
+  defp degree(9, true), do: 7
+  defp degree(0, _), do: 1
+  defp degree(2, _), do: 2
+  defp degree(o, _) when o in 3..4, do: 3
+  defp degree(5, _), do: 4
+  defp degree(o, _) when o in 6..8, do: 5
+  defp degree(9, _), do: 6
+  defp degree(o, _) when o in 10..11, do: 7
+  defp degree(o, _) when o in 13..15, do: 9
+  defp degree(o, _) when o in 17..18, do: 11
+  defp degree(o, _) when o in 20..21, do: 13
+  defp degree(_, _), do: nil
+
+  defp up({note, degree}, octaves), do: {note + 12 * octaves, degree}
+
+  defp chord_mod("d" <> n = mod, notes) do
+    if mod =~ ~r/^d\d+$/, do: drop_voice(notes, String.to_integer(n)), else: notes
+  end
+
+  defp chord_mod("no" <> n = mod, notes) do
+    if mod =~ ~r/^no\d+$/, do: leave_out(notes, String.to_integer(n)), else: notes
+  end
+
   defp chord_mod(mod, notes) do
     cond do
       mod =~ ~r/^i+$/ ->
-        Enum.reduce(1..String.length(mod), notes, fn _, [h | t] -> t ++ [h + 12] end)
+        Enum.reduce(1..String.length(mod), notes, fn _, [h | t] -> t ++ [up(h, 1)] end)
 
       mod == "o" and length(notes) > 2 ->
         [h | t] = notes
-        [h - 12 | t]
+        [up(h, -1) | t]
 
       mod =~ ~r/^\d+$/ ->
         n = String.to_integer(mod)
         k = length(notes)
-        for i <- 0..(n - 1)//1, do: Enum.at(notes, rem(i, k)) + 12 * div(i, k)
+        for i <- 0..(n - 1)//1, do: up(Enum.at(notes, rem(i, k)), div(i, k))
 
       true ->
         notes
+    end
+  end
+
+  defp drop_voice(notes, n) when n in 1..length(notes)//1 do
+    notes
+    |> Enum.sort_by(&elem(&1, 0))
+    |> List.update_at(-n, &up(&1, -1))
+    |> Enum.sort_by(&elem(&1, 0))
+  end
+
+  defp drop_voice(notes, _n), do: notes
+
+  defp leave_out(notes, degree) do
+    case Enum.reject(notes, &(elem(&1, 1) == degree)) do
+      [] -> notes
+      rest -> rest
     end
   end
 

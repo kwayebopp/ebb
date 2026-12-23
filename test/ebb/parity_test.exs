@@ -180,6 +180,52 @@ defmodule Ebb.ParityTest do
       assert n("0") |> scale("e:minor") |> vals() == [%{n: 4}]
     end
 
+    test "'d drops a voice and 'no leaves out a degree" do
+      for {name, notes} <- [
+            {"f4'm9", [-7, -4, 0, 3, 7]},
+            {"f4'm9'no1", [-4, 0, 3, 7]},
+            {"f4'm9'd2", [-9, -7, -4, 0, 7]},
+            {"f4'm9'i'no1", [-4, 0, 3, 7]},
+            {"ef4'13'no1'no5'no11'd1", [-5, 0, 1, 5]},
+            # by pitch, not by place: 'i leaves the root on top
+            {"c'maj'i'd1", [0, 4, 7]},
+            {"c'maj'd3", [-12, 4, 7]},
+            # left to right
+            {"c'maj'no5'd1", [-8, 0]},
+            {"c'maj'd1'i", [0, 4, 7]},
+            # repeats keep their degree
+            {"c'maj'5'no1", [4, 7, 16]},
+            {"c'maj'o'no1", [4, 7]},
+            # flattened and sharpened degrees
+            {"c'm7f5'no5", [0, 3, 10]},
+            {"c'7s5'no5", [0, 4, 10]},
+            {"c'7f9'no9", [0, 4, 7, 10]},
+            {"c'11s'no11", [0, 4, 7, 10, 14]},
+            {"c'sus2'no2", [0, 7]},
+            {"c'sus4'no4", [0, 7]},
+            # the 9 in a dim7 is its 7th
+            {"c'six'no6", [0, 4, 7]},
+            {"c'dim7'no7", [0, 3, 6]},
+            {"c'diminished7'no6", [0, 3, 6, 9]},
+            # nothing to do
+            {"c'maj'd0", [0, 4, 7]},
+            {"c'maj'd4", [0, 4, 7]},
+            {"c'maj'no7", [0, 4, 7]},
+            {"c'maj'no8", [0, 4, 7]},
+            {"c'1'no1", [0]},
+            {"c'maj'd", [0, 4, 7]},
+            {"c'maj'no", [0, 4, 7]},
+            {"c'maj'd2x", [0, 4, 7]}
+          ] do
+        assert {name, Ebb.Tonal.chord(name)} == {name, notes}
+      end
+
+      assert n("f4'm9'd2")
+             |> first_cycle()
+             |> Enum.map(& &1.value.n)
+             |> Enum.sort() == [-9, -7, -4, 0, 7]
+    end
+
     test "chords play as stacks" do
       assert n("c'maj") |> vals() |> Enum.map(& &1.n) |> Enum.sort() == [0, 4, 7]
       assert Ebb.Tonal.chord("e'min7'ii") == [11, 14, 16, 19]
