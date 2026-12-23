@@ -96,14 +96,16 @@ For a piano roll or another display of what plays, send
 event sent to SuperDirt, however it was played:
 
 ```
-< {"event": "note", "slot": "d1", "time": 1766431200.25, "dur": 0.5, "s": "superpiano", "n": 3, "note": null, "color": null}
+< {"event": "note", "slot": "d1", "time": 1766431200.25, "dur": 0.5, "s": "superpiano", "n": 3, "note": null, "orbit": 0, "color": null}
 ```
 
 `slot`, `time`, `dur` and `color` are as in [Highlights](#highlights), and so
 are the rules for stopping and for slow clients. `s`, `n` and `note` are what
 SuperDirt gets, or `null`. For a synth, `n` is the pitch when `note` is `null`,
 in semitones from middle C; for samples it is the sample number. A chord is
-one message per note. `octave`, `speed` and other controls that change the
+one message per note. `orbit` is the SuperDirt orbit it plays on, a whole
+number: 0 to 11 for `d1` to `d12`, and 0 for anything else, unless the pattern
+sets its own. `octave`, `speed` and other controls that change the
 pitch are not counted in.
 
 ## Pattern trees

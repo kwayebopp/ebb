@@ -14,7 +14,7 @@ defmodule Ebb.HighlightTest do
         {Server, [name: :hl_srv, server_port: 0] ++ Map.get(context, :server, [])}
       )
 
-    %{port: Server.port(server)}
+    %{port: Server.port(server), dirt: dirt}
   end
 
   # The text each event of d1's first cycles points at, read back from `code`.
@@ -210,7 +210,7 @@ defmodule Ebb.HighlightTest do
     play = fn code, gen ->
       assert %{ok: true} = Eval.eval(code, "a.exs", 0, gen)
       note = next(notes)
-      assert Map.keys(note) |> Enum.sort() == ~w(color dur event n note s slot time)
+      assert Map.keys(note) |> Enum.sort() == ~w(color dur event n note orbit s slot time)
       note
     end
 
@@ -241,6 +241,48 @@ defmodule Ebb.HighlightTest do
     assert %{ok: true} = Eval.eval(~S'once s("bd")', "a.exs", 0, 1)
     assert {:error, :timeout} = next(notes, 200)
   end
+
+  test "d1 to d12 have their own orbits, unless the pattern sets one", %{port: port, dirt: dirt} do
+    notes = connect(port)
+    assert %{"ok" => true} = ask(notes, %{op: "notes", on: true})
+
+    code = ~S'''
+    d1 "a"
+    d2 s("b")
+    d12 s("c")
+    d14 s("d")
+    d3 s("e") |> orbit(7)
+    d4 stack([s("f") |> orbit(0), s("g")])
+    p :drums, s("h")
+    d5 s("i") |> orbit(2.5)
+    '''
+
+    assert %{ok: true} = Eval.eval(code, "a.exs", 0, nil)
+    expected = %{"a" => 0, "b" => 1, "c" => 11, "d" => 0, "e" => 7, "f" => 0, "g" => 3}
+    expected = Map.merge(expected, %{"h" => 0, "i" => 2})
+    assert Map.new(1..9, fn _ -> with(m <- next(notes), do: {m["s"], m["orbit"]}) end) == expected
+
+    sent =
+      Map.new(1..9, fn _ ->
+        {:ok, {_, _, packet}} = :gen_udp.recv(dirt, 0, 2000)
+        {:bundle, _, [{:message, "/dirt/play", args}]} = Ebb.OSC.decode(packet)
+        args = args |> Enum.chunk_every(2) |> Map.new(fn [k, v] -> {k, v} end)
+        {args["s"], args["orbit"]}
+      end)
+
+    # nothing is sent for d13 to d16 or a named slot
+    assert sent == Map.merge(expected, %{"d" => nil, "h" => nil, "i" => 2.5})
+    # and the pattern itself is unchanged
+    assert [%{value: %{s: "b"} = value}] = Clock.slots()[:d2] |> Pattern.first_cycle()
+    refute Map.has_key?(value, :orbit)
+
+    Clock.hush()
+    assert %{ok: true} = Eval.eval(~S'once s("z")', "a.exs", 0, nil)
+    assert wait_for_note(notes, "z")["orbit"] == 0
+  end
+
+  defp wait_for_note(conn, s),
+    do: with(%{"s" => other} when other != s <- next(conn), do: wait_for_note(conn, s))
 
   test "color never reaches SuperDirt" do
     assert Clock.dirt_args(%{s: "bd", color: "red"}, 1.0, 0.0, 1.0) |> Enum.member?("color") ==
