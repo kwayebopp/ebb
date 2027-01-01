@@ -7,8 +7,20 @@
 # connections from this machine only, authenticated by ~/.erlang.cookie.
 # Stop it with Ctrl+C or a TERM signal; SuperDirt stops with it.
 #
-# Set EBB_PROJECT to the folder of a Mix project that depends on Ebb to run
-# from there, with that project's dependencies and config.
+# Run it in the folder of a Mix project that lists Ebb in its deps to start
+# from there, with that project's dependencies and config. EBB_PROJECT names
+# such a folder from anywhere else. Otherwise Ebb starts from its own folder.
+
+# The script's own place, also when it is run through a link on the PATH.
+self=$0
+while [ -L "$self" ]; do
+  link=$(readlink "$self")
+  case "$link" in /*) self=$link ;; *) self=$(dirname "$self")/$link ;; esac
+done
+
+if [ -z "$EBB_PROJECT" ] && grep -Eq '^[^#]*\{:ebb,' mix.exs 2>/dev/null; then
+  EBB_PROJECT=.
+fi
 
 project=
 if [ -n "$EBB_PROJECT" ]; then
@@ -19,7 +31,7 @@ if [ -n "$EBB_PROJECT" ]; then
     { echo "ebb: EBB_PROJECT has no mix.exs: $project" >&2; exit 1; }
 fi
 
-cd "$(dirname "$0")/.." || exit 1
+cd "$(dirname "$self")/.." || exit 1
 export ERL_EPMD_ADDRESS="${ERL_EPMD_ADDRESS:-127.0.0.1}"
 
 # bin/ebb-eval uses erl_call, which Erlang ships but may not put on the PATH.
@@ -27,7 +39,10 @@ root=$(erl -noshell -eval 'io:put_chars(code:root_dir()), halt().') || exit 1
 mkdir -p _build
 for f in "$root"/lib/erl_interface-*/bin/erl_call; do ln -sf "$f" _build/erl_call; done
 
-if [ -n "$project" ]; then cd "$project" || exit 1; fi
+if [ -n "$project" ]; then
+  cd "$project" || exit 1
+  echo "ebb: starting from $project" >&2
+fi
 
 exec elixir --name "${EBB_NODE:-ebb@127.0.0.1}" \
   --erl "+Bd -kernel inet_dist_use_interface {127,0,0,1}" \
