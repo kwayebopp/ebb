@@ -25,6 +25,8 @@ A reply is `{"ok": true, ...}` or `{"error": "one line"}`.
 | `unhush` | | `ok`, or an error if there is nothing to bring back |
 | `mute`, `unmute` | `slot`, or `"all"` | `ok` |
 | `solo` | `slots`: a list; `[]` plays all again | `ok` |
+| `mix` | `slot` and any of `level`, `filter`, `reverb`, `delay` | `ok`; see [Mixer](#mixer) |
+| `mix` | `on`: `true` or `false`; `token` if one is set | `ok`; see [Mixer](#mixer) |
 | `setcps`, `setbpm` | `value` > 0 (bpm counts 4 beats a cycle) | `ok` |
 | `query` | `pattern`, `from` (default 0), `to` (default `from + 1`, at most 16 cycles on) | `events`: `[{"begin", "end", "value"}]`, onsets only |
 | `slots` | | `slots`: names; `cps`: the tempo |
@@ -111,6 +113,37 @@ one message per note. `orbit` is the SuperDirt orbit it plays on, a whole
 number: 0 to 11 for `d1` to `d12`, and 0 for anything else, unless the pattern
 sets its own. `octave`, `speed` and other controls that change the
 pitch are not counted in.
+
+## Mixer
+
+Each slot has a strip of four numbers, which changes its events on the way to
+SuperDirt. `{"op": "mix", "slot": "d1", "level": 0.8}` sets the keys given and
+leaves the others.
+
+| key | range | default | does |
+|---|---|---|---|
+| `level` | 0 to 1.5 | 1 | multiplies `gain` (1 if the event has none); at 0 the event isn't sent |
+| `filter` | -1 to 1 | 0 | if not 0, sets `djf` to `(filter + 1) / 2`, in place of the pattern's own |
+| `reverb` | 0 to 1 | 0 | if above 0, adds to `room`, at most 1; `size` is 0.7 if the event has none |
+| `delay` | 0 to 1 | 0 | if above 0, adds to `delay`, at most 1; without a `delaytime`, it is 3/16 with `lock` 1; `delayfeedback` is 0.5 if the event has none |
+
+Numbers out of range are clamped; anything else is an error, and changes
+nothing. A strip belongs to the slot's name. It can be set before the slot
+plays, and stays through new patterns, `mute`, `solo`, `hush` and `unhush`.
+`once` has none. An event that `level` 0 holds back gives no `note` or
+`highlight` either, like a muted slot.
+
+To show a mixer, send `{"op": "mix", "on": true}`. That connection gets the
+state right after the reply, and again after each change of what it shows,
+whoever made it:
+
+```
+< {"event": "mix", "slots": [{"slot": "d1", "muted": false, "solo": false, "level": 0.8, "filter": 0, "reverb": 0, "delay": 0}]}
+```
+
+It holds every slot that has a pattern, muted ones too: `d1`, `d2` ... and then
+the named ones. When changes come faster than a client reads, it may miss some,
+but it always gets the last. `"on": false` stops them.
 
 ## Pattern trees
 

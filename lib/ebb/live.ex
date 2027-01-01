@@ -117,6 +117,26 @@ defmodule Ebb.Live do
   def mute(slot), do: Clock.mute(slot)
   @doc "Unmutes a slot, or `:all`."
   def unmute(slot), do: Clock.unmute(slot)
+
+  @doc """
+  Changes a slot's mixer strip, and returns it. Only the keys given change.
+
+      mix :d1, level: 0.8, filter: -0.4
+      mix :d1, reverb: 0.3, delay: 0.2
+      mix :d1                 # just returns it
+      mix :d1, reset: true    # back to the defaults
+
+  The strip belongs to the slot, not to its pattern: it can be set before the
+  slot plays, and stays through new patterns, `mute`, `solo` and `hush`. Numbers
+  out of range are clamped. `Ebb.Strip` lists the keys and what they do.
+  """
+  def mix(slot, changes \\ []) do
+    case Clock.mix(slot, changes) do
+      {:ok, strip} -> strip
+      {:error, msg} -> raise ArgumentError, "mix: " <> msg
+    end
+  end
+
   @doc "The current cycle position."
   def now, do: Clock.cycle()
 

@@ -10,7 +10,8 @@ defmodule Ebb.Slots do
   @moduledoc """
   Keeps what the clock is playing outside the clock process, so a clock
   restart picks up where it left off: the slots, their history, solo, the
-  hushed slots `unhush` can bring back, and the tempo and phase.
+  mixer strips, the hushed slots `unhush` can bring back, and the tempo and
+  phase.
 
   `Ebb.Clock` writes here after every change and reads it back when it
   starts. It is a plain `Agent`; nothing else should write to it.
