@@ -6,6 +6,18 @@
 # The node is ebb@127.0.0.1 (set EBB_NODE to change it) and accepts
 # connections from this machine only, authenticated by ~/.erlang.cookie.
 # Stop it with Ctrl+C or a TERM signal; SuperDirt stops with it.
+#
+# Set EBB_PROJECT to the folder of a Mix project that depends on Ebb to run
+# from there, with that project's dependencies and config.
+
+project=
+if [ -n "$EBB_PROJECT" ]; then
+  # before the next cd, so that a relative path means what it did to the caller
+  project=$(CDPATH= cd -- "$EBB_PROJECT" 2>/dev/null && pwd) ||
+    { echo "ebb: EBB_PROJECT is not a folder that can be opened: $EBB_PROJECT" >&2; exit 1; }
+  [ -f "$project/mix.exs" ] ||
+    { echo "ebb: EBB_PROJECT has no mix.exs: $project" >&2; exit 1; }
+fi
 
 cd "$(dirname "$0")/.." || exit 1
 export ERL_EPMD_ADDRESS="${ERL_EPMD_ADDRESS:-127.0.0.1}"
@@ -14,6 +26,8 @@ export ERL_EPMD_ADDRESS="${ERL_EPMD_ADDRESS:-127.0.0.1}"
 root=$(erl -noshell -eval 'io:put_chars(code:root_dir()), halt().') || exit 1
 mkdir -p _build
 for f in "$root"/lib/erl_interface-*/bin/erl_call; do ln -sf "$f" _build/erl_call; done
+
+if [ -n "$project" ]; then cd "$project" || exit 1; fi
 
 exec elixir --name "${EBB_NODE:-ebb@127.0.0.1}" \
   --erl "+Bd -kernel inet_dist_use_interface {127,0,0,1}" \

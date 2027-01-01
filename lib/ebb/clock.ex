@@ -665,13 +665,7 @@ defmodule Ebb.Clock do
   defp number(_, default), do: default
 
   # Tells subscribers (Ebb.Server connections) what happened to a slot.
-  defp publish(event) do
-    if Process.whereis(Ebb.Events) do
-      Registry.dispatch(Ebb.Events, :slots, fn subs ->
-        for {pid, _} <- subs, do: send(pid, {:ebb_event, event})
-      end)
-    end
-  end
+  defp publish(event), do: Ebb.Server.publish(event)
 
   defp forget_warnings(warned, slot),
     do: MapSet.reject(warned, fn {s, _} -> s == slot end)
