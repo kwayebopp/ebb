@@ -241,6 +241,9 @@ ln -s /path/to/ebb/bin/ebb /path/to/ebb/bin/ebb-eval ~/.local/bin/   # once; any
 cd ~/my-set && ebb
 ```
 
+TeX has an `ebb` command too. If `command -v ebb` shows that one, link Ebb under
+another name, such as `~/.local/bin/ebb-live`.
+
 In any other folder, `ebb` starts from its own. Scripts can name the project
 with `EBB_PROJECT=~/my-set` instead. `ebb-eval` works the same from anywhere. Ebb's own `config/config.exs` isn't read then;
 put `config :ebb, ...` in your project to change a setting. Code in your
