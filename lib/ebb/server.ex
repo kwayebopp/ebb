@@ -30,6 +30,8 @@ defmodule Ebb.Server do
   | `hush`, `unhush` | | stops everything, or brings it back |
   | `mute`, `unmute` | `slot` (or `"all"`) | mutes a slot, keeping its pattern |
   | `solo` | `slots` (a list; `[]` unsolos) | plays only those |
+  | `mix` | `slot` and any of `level`, `filter`, `reverb`, `delay` | changes the slot's mixer strip (see `Ebb.Strip`) |
+  | `mix` | `on`: true or false | sends this connection a `mix` event now, and when a strip, mute, solo or the list of slots changes |
   | `setcps`, `setbpm` | `value` | sets the tempo |
   | `query` | `pattern`, optional `from`, `to` | the events, as JSON, without playing them |
   | `slots` | | the playing slots, and `cps` |
@@ -59,7 +61,9 @@ defmodule Ebb.Server do
   @max_line 65_536
   @max_named 64
   # what a connection can ask to be sent as it plays
-  @feeds %{"highlights" => :highlights, "notes" => :notes}
+  @bad_name "slot names are letters, digits and _, at most 32 long"
+  @feeds %{"highlights" => :highlights, "notes" => :notes, "mix" => :mix}
+  @strip %{"level" => :level, "filter" => :filter, "reverb" => :reverb, "delay" => :delay}
   # ms a write to a client may block before the connection is closed
   @send_timeout 1000
   # highlight or note messages a client may be behind before they are skipped
@@ -151,7 +155,7 @@ defmodule Ebb.Server do
   defp serve(client, conf) do
     Registry.register(Ebb.Events, :slots, nil)
     :inet.setopts(client, active: :once, buffer: @max_line, packet_size: @max_line)
-    loop(client, %{conf: conf, authed: conf.token == nil, too_long: false})
+    loop(client, %{conf: conf, authed: conf.token == nil, too_long: false, mix: nil})
   end
 
   defp loop(client, st) do
@@ -173,6 +177,12 @@ defmodule Ebb.Server do
           do: loop(client, st),
           else: :gen_tcp.close(client)
 
+      :ebb_mix ->
+        case send_mix(client, st) do
+          {:ok, st} -> loop(client, st)
+          _ -> :gen_tcp.close(client)
+        end
+
       {:tcp_error, ^client, reason} ->
         reply(client, %{error: "connection error: #{inspect(reason)}"})
         :gen_tcp.close(client)
@@ -187,6 +197,34 @@ defmodule Ebb.Server do
 
   defp send_events(client, events) do
     :gen_tcp.send(client, Enum.map(events, &[JSON.encode!(name_slot(&1)), ?\n]))
+  end
+
+  # The clock only says that something changed. However many of those are
+  # waiting, the client gets the state of now, once, and only if it is new.
+  defp send_mix(client, st) do
+    flush_mix()
+
+    with true <- :mix in Registry.keys(Ebb.Events, self()),
+         slots when slots != st.mix <- Clock.mixer(st.conf.clock),
+         :ok <- reply(client, %{event: "mix", slots: slots}) do
+      {:ok, %{st | mix: slots}}
+    else
+      {:error, _} = error -> error
+      _nothing_new -> {:ok, st}
+    end
+  catch
+    # the clock is restarting: the client still has to get the last state
+    :exit, _ ->
+      Process.send_after(self(), :ebb_mix, 100)
+      {:ok, st}
+  end
+
+  defp flush_mix do
+    receive do
+      :ebb_mix -> flush_mix()
+    after
+      0 -> :ok
+    end
   end
 
   # Events needn't be about a slot (see `Ebb.emit/1`).
@@ -245,6 +283,8 @@ defmodule Ebb.Server do
     do: {req["id"], {:error, "send {\"op\": \"hello\", \"token\": ...} first"}, st}
 
   defp run(req, st) do
+    # whoever subscribes again gets the state again
+    st = if req["op"] == "mix" and req["on"] == true, do: %{st | mix: nil}, else: st
     {req["id"], op(req["op"], req, st.conf.clock), st}
   rescue
     e -> {req["id"], {:error, Exception.message(e)}, st}
@@ -262,7 +302,22 @@ defmodule Ebb.Server do
   defp op(feed, %{"on" => on}, _clock) when is_map_key(@feeds, feed) and is_boolean(on) do
     Registry.unregister(Ebb.Events, @feeds[feed])
     if on, do: Registry.register(Ebb.Events, @feeds[feed], nil)
+    # the first state, after the reply
+    if on and feed == "mix", do: send(self(), :ebb_mix)
     :ok
+  end
+
+  defp op("mix", %{"slot" => slot} = req, clock) do
+    changes = for {key, name} <- @strip, is_map_key(req, key), do: {name, req[key]}
+
+    with [_ | _] <- changes,
+         {:ok, name} <- strip_name(slot, clock),
+         {:ok, _} <- Clock.mix(clock, name, changes) do
+      :ok
+    else
+      [] -> {:error, "mix: give level, filter, reverb or delay"}
+      {:error, msg} -> {:error, "mix: " <> msg}
+    end
   end
 
   defp op("play", %{"slot" => slot, "pattern" => tree}, clock) do
@@ -333,7 +388,8 @@ defmodule Ebb.Server do
 
   defp op(op, _req, _clock) when is_binary(op) do
     known =
-      ~w(play once stop hush unhush mute unmute solo setcps setbpm query slots functions ping)
+      ~w(play once stop hush unhush mute unmute solo mix setcps setbpm query slots functions
+         highlights notes ping)
 
     if op in known,
       do: {:error, "#{op}: missing or wrong fields"},
@@ -397,7 +453,7 @@ defmodule Ebb.Server do
         {:ok, @dslots[name]}
 
       not (name =~ ~r/^[A-Za-z][A-Za-z0-9_]{0,31}$/) ->
-        {:error, "slot names are letters, digits and _, at most 32 long"}
+        {:error, @bad_name}
 
       true ->
         slots = Clock.slots(clock)
@@ -414,6 +470,24 @@ defmodule Ebb.Server do
 
   defp slot(n, clock) when is_integer(n), do: slot("d#{n}", clock)
   defp slot(other, _clock), do: {:error, "bad slot #{inspect(other)}"}
+
+  # A strip can be set before its slot plays, so any good name will do, up to a
+  # limit on how many the network can make.
+  defp strip_name(n, clock) when is_integer(n), do: strip_name("d#{n}", clock)
+
+  defp strip_name(name, clock) when is_binary(name) do
+    strips = Clock.strips(clock)
+    named = Enum.count(strips, fn {name, _} -> not is_map_key(@dslots, name) end)
+
+    cond do
+      is_map_key(@dslots, name) or is_map_key(strips, name) -> {:ok, name}
+      not (name =~ ~r/^[A-Za-z][A-Za-z0-9_]{0,31}$/) -> {:error, @bad_name}
+      named >= @max_named -> {:error, "too many named slots (#{@max_named})"}
+      true -> {:ok, name}
+    end
+  end
+
+  defp strip_name(other, _clock), do: {:error, "bad slot #{inspect(other)}"}
 
   defp existing_slot(name, clock) do
     name = if is_integer(name), do: "d#{name}", else: name

@@ -45,6 +45,7 @@ Everything comes from `use Ebb`.
 | `once pattern` | plays cycle 0 of the pattern once, starting now |
 | `solo :d1` / `unsolo()` | plays only some slots |
 | `mute :d1` / `unmute :d1` | silences a slot but keeps its pattern (`:all` for every slot) |
+| `mix :d1, level: 0.8` | sets a slot's mixer strip (see [Mixer](#mixer)) |
 | `now()` | returns the current cycle |
 
 ```elixir
@@ -88,7 +89,7 @@ ebb: :d2 failed: took longer than 40 ms to compute; is the pattern too heavy?; b
 
 The slots live in a small `Ebb.Slots` process next to the clock. If the clock
 process dies anyway, its supervisor restarts it and it carries on with the
-same patterns, history, solo, tempo and phase (`ebb: clock restarted; still
+same patterns, history, solo, mixer, tempo and phase (`ebb: clock restarted; still
 playing [:d1, :d2]`).
 
 If the clock itself stalls (the laptop sleeps, the machine is overloaded), it
@@ -181,7 +182,7 @@ only from Ebb's pattern functions; no code is evaluated.
 
 Errors come back to the client, and the slot keeps its old pattern. Later
 failures are pushed as events. The server also takes `once`, `stop`,
-`hush`, `unhush`, `mute`, `solo`, `setcps` and `query`, which returns the
+`hush`, `unhush`, `mute`, `solo`, `mix`, `setcps` and `query`, which returns the
 events as JSON without playing them. A clock restart doesn't drop clients.
 The full format is in [docs/protocol.md](docs/protocol.md). Set
 `server_listen: false` to turn it off; to listen beyond loopback, set
@@ -306,6 +307,37 @@ for `/synced`. Quitting stops sclang and scsynth again.
 | `superdirt_timeout` | `60` | seconds to wait before giving up on the prompt (it keeps waiting in the background) |
 
 Booting takes about 15 to 30 seconds, mostly loading samples.
+
+### Mixer
+
+Each slot has a mixer strip, which changes its events on the way to SuperDirt:
+
+```elixir
+mix :d1, level: 0.8, filter: -0.4   # only the keys given change
+mix :d1, reverb: 0.3, delay: 0.2
+mix :d1                             # returns the strip
+mix :d1, reset: true                # back to the defaults
+```
+
+| Key | Range | Default | Does |
+|---|---|---|---|
+| `level` | 0 to 1.5 | 1 | multiplies `gain`; 0 is silent |
+| `filter` | -1 to 1 | 0 | below 0 takes away highs, above 0 lows, in place of the pattern's `djf` |
+| `reverb` | 0 to 1 | 0 | adds to `room` |
+| `delay` | 0 to 1 | 0 | adds to `delay`, at 3/16 of a cycle unless the pattern sets `delaytime` |
+
+- A strip belongs to the slot, not to its pattern. Set it before the slot plays
+  if you like; it stays through new patterns, `mute`, `solo` and `hush`.
+- It changes the next notes, not the ones already sounding.
+- SuperDirt raises `gain` to the 4th power, so 1.5 is about 5 times as loud
+  as 1 (14 dB).
+- `reverb` and `delay` belong to an orbit in SuperDirt. Slots that share one,
+  such as `d1` and the named slots, change each other's.
+- `filter` needs SuperDirt's extra effects, which need sc3-plugins. That filter
+  also takes away what is above 10 kHz at any setting but 0.
+
+Editors can draw a mixer from the pattern server's
+[`mix` events](docs/protocol.md#mixer).
 
 ### Orbits
 

@@ -47,7 +47,7 @@ defmodule Ebb.Clock do
   require Logger
 
   alias Ebb.Fraction, as: F
-  alias Ebb.{Hap, OSC, Pattern, State, TimeSpan}
+  alias Ebb.{Hap, OSC, Pattern, State, Strip, TimeSpan}
 
   @history 8
 
@@ -199,6 +199,26 @@ defmodule Ebb.Clock do
   def unmute(server \\ __MODULE__, slot), do: GenServer.call(server, {:unmute, slot})
 
   @doc """
+  Changes a slot's mixer strip (see `Ebb.Strip`), whether or not it plays, and
+  returns `{:ok, strip}`. `[]` only reads it. A change that makes no sense
+  returns `{:error, message}` and changes nothing.
+  """
+  def mix(server \\ __MODULE__, slot, changes) do
+    with {:ok, change} <- Strip.check(changes),
+         do: {:ok, GenServer.call(server, {:mix, to_string(slot), change})}
+  end
+
+  @doc "The strips that differ from the default, by slot name (a string)."
+  def strips(server \\ __MODULE__), do: GenServer.call(server, :strips)
+
+  @doc """
+  What a mixer shows: for every slot that has a pattern, its strip with `slot`,
+  `muted` and `solo`, in order. Connections registered under `:mix` in
+  `Ebb.Events` get the message `:ebb_mix` when it may have changed.
+  """
+  def mixer(server \\ __MODULE__), do: GenServer.call(server, :mixer)
+
+  @doc """
   Sets an external control value that `Ebb.Extras.cf/2` and friends read
   (Tidal's `/ctrl`). `value` is a number or a pattern.
   """
@@ -246,6 +266,7 @@ defmodule Ebb.Clock do
       solo: [],
       hushed: nil,
       muted: MapSet.new(),
+      strips: %{},
       controls: %{},
       nudge_us: 0,
       ref_cycle: 0.0,
@@ -257,7 +278,9 @@ defmodule Ebb.Clock do
     }
 
     send(self(), :tick)
-    {:ok, restore(state, now)}
+    state = restore(state, now)
+    tell_mixers()
+    {:ok, state}
   end
 
   @saved [
@@ -266,6 +289,7 @@ defmodule Ebb.Clock do
     :solo,
     :hushed,
     :muted,
+    :strips,
     :controls,
     :nudge_us,
     :cps,
@@ -294,12 +318,25 @@ defmodule Ebb.Clock do
     end
   end
 
-  defp save(%{store: false} = st), do: st
-
+  # Runs after every change.
   defp save(st) do
-    Ebb.Slots.save(st.store, Map.take(st, @saved))
+    if st.store, do: Ebb.Slots.save(st.store, Map.take(st, @saved))
+    tell_mixers()
     st
   end
+
+  # Only says that something changed: a connection asks for the state when it
+  # is ready to send it, so a slow one skips to the latest (see Ebb.Server).
+  defp tell_mixers do
+    if Process.whereis(Ebb.Events) do
+      Registry.dispatch(Ebb.Events, :mix, fn subs ->
+        for {pid, _} <- subs, do: send(pid, :ebb_mix)
+      end)
+    end
+  end
+
+  # By name, so that :bass and "bass" (from the pattern server) share one.
+  defp strip(st, slot), do: Map.get(st.strips, to_string(slot), Strip.default())
 
   @impl true
   def handle_call({:play, slot, pat}, _from, st) do
@@ -378,6 +415,32 @@ defmodule Ebb.Clock do
   def handle_call({:unmute, slot}, _from, st),
     do: {:reply, :ok, save(%{st | muted: MapSet.delete(st.muted, slot)})}
 
+  def handle_call({:mix, slot, change}, _from, st) do
+    strip = st |> strip(slot) |> Strip.change(change)
+
+    strips =
+      if strip == Strip.default(),
+        do: Map.delete(st.strips, slot),
+        else: Map.put(st.strips, slot, strip)
+
+    {:reply, strip, if(strips == st.strips, do: st, else: save(%{st | strips: strips}))}
+  end
+
+  def handle_call(:strips, _from, st), do: {:reply, st.strips, st}
+
+  def handle_call(:mixer, _from, st) do
+    slots =
+      for slot <- st.slots |> Map.keys() |> Enum.sort_by(&slot_order/1) do
+        Map.merge(strip(st, slot), %{
+          slot: to_string(slot),
+          muted: MapSet.member?(st.muted, slot),
+          solo: slot in st.solo
+        })
+      end
+
+    {:reply, slots, st}
+  end
+
   def handle_call({:set_control, key, value}, _from, st),
     do: {:reply, :ok, save(%{st | controls: Map.put(st.controls, key, value)})}
 
@@ -390,6 +453,16 @@ defmodule Ebb.Clock do
   def handle_call({:setcps, cps}, _from, st) do
     now = now_us()
     {:reply, :ok, save(%{st | ref_cycle: cycle_at(st, now), ref_time: now, cps: cps})}
+  end
+
+  # d1, d2 ... d10, then the named slots
+  defp slot_order(slot) do
+    name = to_string(slot)
+
+    case Regex.run(~r/^d(\d+)$/, name) do
+      [_, n] -> {0, String.to_integer(n), name}
+      nil -> {1, 0, name}
+    end
   end
 
   @impl true
@@ -498,7 +571,8 @@ defmodule Ebb.Clock do
 
     funs =
       Map.new(pats, fn {slot, pat} ->
-        {slot, fn -> packets(pat, span, Map.put(ctx, :orbit, default_orbit(slot))) end}
+        ctx = Map.merge(ctx, %{orbit: default_orbit(slot), strip: strip(st, slot)})
+        {slot, fn -> packets(pat, span, ctx) end}
       end)
 
     funs
@@ -555,6 +629,17 @@ defmodule Ebb.Clock do
     if controls[:orbit] == nil, do: %{hap | value: Map.put(controls, :orbit, orbit)}, else: hap
   end
 
+  @flat Strip.default()
+
+  defp mixed(hap, @flat), do: [hap]
+
+  defp mixed(hap, strip) do
+    case Strip.apply(strip, Ebb.Controls.sound_value(hap.value)) do
+      nil -> []
+      controls -> [%{hap | value: controls}]
+    end
+  end
+
   defp packets(pat, span, st) do
     haps =
       pat
@@ -563,7 +648,7 @@ defmodule Ebb.Clock do
       |> Enum.map(&put_orbit(&1, st.orbit))
 
     keys = for %Hap{value: %{} = v} <- haps, k <- Map.keys(v), uniq: true, do: k
-    {:ok, Enum.map(haps, &hap_packet(&1, st)), keys}
+    {:ok, haps |> Enum.flat_map(&mixed(&1, st.strip)) |> Enum.map(&hap_packet(&1, st)), keys}
   rescue
     e -> {:error, Exception.message(e)}
   catch
