@@ -45,6 +45,8 @@ defmodule Ebb.Server do
       {"event": "stopped", "slot": "d1", "message": "..."}
       {"event": "warning", "slot": "d1", "message": "unknown control :gian (did you mean :gain?)"}
 
+  Code that extends Ebb can push events of its own with `Ebb.emit/1`.
+
   Slots are `"d1"` to `"d16"`, or any other name (64 at most). If
   `server_token` is set, the first request must be
   `{"op": "hello", "token": "..."}`; a host other than loopback needs one.
@@ -132,6 +134,18 @@ defmodule Ebb.Server do
     end
   end
 
+  @doc false
+  # Sends an event to every signed-in client.
+  def publish(event) do
+    if Process.whereis(Ebb.Events) do
+      Registry.dispatch(Ebb.Events, :slots, fn subs ->
+        for {pid, _} <- subs, do: send(pid, {:ebb_event, event})
+      end)
+    end
+
+    :ok
+  end
+
   # -- one connection ----------------------------------------------------------
 
   defp serve(client, conf) do
@@ -148,7 +162,7 @@ defmodule Ebb.Server do
         loop(client, st)
 
       {:ebb_event, event} ->
-        sent = if st.authed, do: reply(client, Map.update!(event, :slot, &slot_name/1)), else: :ok
+        sent = if st.authed, do: reply(client, name_slot(event)), else: :ok
         if sent == :ok, do: loop(client, st), else: :gen_tcp.close(client)
 
       {:ebb_feed, events} ->
@@ -172,11 +186,12 @@ defmodule Ebb.Server do
   end
 
   defp send_events(client, events) do
-    lines =
-      Enum.map(events, &[JSON.encode!(Map.update!(&1, :slot, fn s -> slot_name(s) end)), ?\n])
-
-    :gen_tcp.send(client, lines)
+    :gen_tcp.send(client, Enum.map(events, &[JSON.encode!(name_slot(&1)), ?\n]))
   end
+
+  # Events needn't be about a slot (see `Ebb.emit/1`).
+  defp name_slot(%{slot: slot} = event), do: %{event | slot: slot_name(slot)}
+  defp name_slot(event), do: event
 
   # Line mode hands over a line longer than the buffer in pieces, the last
   # ending in a newline: drop them all and say why.

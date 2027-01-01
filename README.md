@@ -228,6 +228,28 @@ The node is `ebb@127.0.0.1`; set `EBB_NODE` for both scripts to change it. It
 accepts connections from this machine only, from programs that can read your
 `~/.erlang.cookie`. Inside a node you can call `eval_source/4` directly.
 
+To play with other Elixir libraries, or with your own modules and config, make
+a Mix project that depends on Ebb and run `bin/ebb` in its folder:
+
+```elixir
+# mix.exs of your project
+defp deps, do: [{:ebb, path: "/path/to/ebb"}]
+```
+
+```sh
+ln -s /path/to/ebb/bin/ebb /path/to/ebb/bin/ebb-eval ~/.local/bin/   # once; any folder on your PATH
+cd ~/my-set && ebb
+```
+
+TeX has an `ebb` command too. If `command -v ebb` shows that one, link Ebb under
+another name, such as `~/.local/bin/ebb-live`.
+
+In any other folder, `ebb` starts from its own. Scripts can name the project
+with `EBB_PROJECT=~/my-set` instead. `ebb-eval` works the same from anywhere. Ebb's own `config/config.exs` isn't read then;
+put `config :ebb, ...` in your project to change a setting. Code in your
+project can send events to connected editors with `Ebb.emit/1`
+(see [events](docs/protocol.md#events)).
+
 ## Mini-notation
 
 | Syntax | Meaning |

@@ -7,7 +7,13 @@
 # Prints one line of JSON. Exits 0 if it worked, 1 if the code failed,
 # 2 if Ebb could not be reached or the options are wrong.
 
-dir=$(dirname "$0")
+# The script's own place, also when it is run through a link on the PATH.
+self=$0
+while [ -L "$self" ]; do
+  link=$(readlink "$self")
+  case "$link" in /*) self=$link ;; *) self=$(dirname "$self")/$link ;; esac
+done
+dir=$(dirname "$self")
 source=editor line=0 gen=nil
 
 fail() { echo "ebb-eval: $1" >&2; exit 2; }

@@ -39,6 +39,41 @@ defmodule Ebb.ServerTest do
     if args["s"] == s, do: args, else: next_play(dirt, s)
   end
 
+  describe "Ebb.emit" do
+    test "sends an event without a slot, and the connection lives on", %{conn: c, port: port} do
+      {:ok, other} = connect(port)
+      for conn <- [c, other], do: assert(%{"ok" => true} = ask(conn, %{op: "ping"}))
+
+      assert Ebb.emit(%{event: :scene, name: "verse", bars: [1, %{beats: 4}]}) == :ok
+      want = %{"event" => "scene", "name" => "verse", "bars" => [1, %{"beats" => 4}]}
+      for conn <- [c, other], do: assert(answer(conn) == want)
+      for conn <- [c, other], do: assert(%{"ok" => true} = ask(conn, %{op: "ping"}))
+
+      Ebb.emit(%{"event" => "scene", "slot" => "d1"})
+      assert answer(c) == %{"event" => "scene", "slot" => "d1"}
+      Ebb.emit(%{event: "scene", slot: nil})
+      assert answer(c) == %{"event" => "scene", "slot" => nil}
+    end
+
+    test "what can't be sent raises for the caller and disturbs nobody", %{conn: c} do
+      assert %{"ok" => true} = ask(c, %{op: "ping"})
+      assert_raise ArgumentError, ~r/needs a name/, fn -> Ebb.emit(%{name: "verse"}) end
+      assert_raise ArgumentError, ~r/needs a name/, fn -> Ebb.emit(%{event: nil}) end
+      assert_raise Protocol.UndefinedError, fn -> Ebb.emit(%{event: "scene", pid: self()}) end
+      assert %{"ok" => true, "version" => _} = ask(c, %{op: "ping"})
+    end
+
+    @tag server: [server_token: "secret"]
+    test "only reaches clients that are signed in", %{conn: c} do
+      assert %{"error" => _} = ask(c, %{op: "ping"})
+      Ebb.emit(%{event: "scene"})
+      assert :gen_tcp.recv(c, 0, 150) == {:error, :timeout}
+      assert %{"ok" => true} = ask(c, %{op: "hello", token: "secret"})
+      Ebb.emit(%{event: "scene"})
+      assert answer(c) == %{"event" => "scene"}
+    end
+  end
+
   test "play a tree, and hear it", %{conn: c, dirt: dirt} do
     tree = ["every", 1, ["fast", 2], ["#", ["s", "bd sd"], ["gain", 0.9]]]
     assert ask(c, %{id: 1, op: "play", slot: "d1", pattern: tree}) == %{"id" => 1, "ok" => true}

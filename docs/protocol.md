@@ -55,6 +55,10 @@ Ebb pushes these, with no `id`, when a playing slot goes wrong:
 
 `failed` with `"slot": null` is a `once` that failed.
 
+Code that extends Ebb can push events of its own with
+`Ebb.emit(%{event: "scene", name: "verse"})`. They reach every signed-in client
+as they are, and may have no `slot`, so skip events whose name you don't know.
+
 Plink's `plink --listen` pushes events in the same form
 ([shared description](https://github.com/kwayebopp/plink/blob/main/docs/listen.md#problems-while-playing)).
 
