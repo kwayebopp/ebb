@@ -213,6 +213,46 @@ defmodule Ebb.MixerTest do
       assert mix(:d1) == %{level: 0.8, filter: 1, reverb: 0, delay: 0}
     end
 
+    test "answers as Plink does where a slot or key is missing or wrong", %{port: port} do
+      c = connect(port)
+
+      # only mix works on a slot without a pattern
+      for req <- [
+            %{op: "mute", slot: "d3"},
+            %{op: "unmute", slot: "d3"},
+            %{op: "solo", slots: ["d3"]}
+          ],
+          do: assert(ask(c, req) == %{"error" => ~s|no slot "d3" is playing|})
+
+      for slot <- ["d3", "pad"],
+          do: assert(ask(c, %{op: "mix", slot: slot, level: 0.5}) == %{"ok" => true})
+
+      assert %{"error" => _} = ask(c, %{op: "mix", slot: "d3"})
+
+      # an unknown key is ignored next to a known one
+      assert ask(c, %{op: "mix", slot: "d3", levle: 1, filter: 0.5}) == %{"ok" => true}
+      assert mix(:d3) == %{level: 0.5, filter: 0.5, reverb: 0, delay: 0}
+
+      # one bad setting, whichever it is, and none is changed
+      good = %{level: 0.1, filter: 0.1, reverb: 0.1, delay: 0.1}
+
+      for key <- Map.keys(good), bad <- ["x", nil, true, [1]] do
+        req = Map.merge(good, %{key => bad, op: "mix", slot: "d3"})
+        assert %{"error" => "mix: " <> _} = ask(c, req)
+      end
+
+      assert mix(:d3) == %{level: 0.5, filter: 0.5, reverb: 0, delay: 0}
+
+      # the state comes again on subscribing again, and not when it is the same
+      for _ <- 1..2 do
+        assert ask(c, %{op: "mix", on: true}) == %{"ok" => true}
+        assert next(c) == %{"event" => "mix", "slots" => []}
+      end
+
+      assert ask(c, %{op: "mix", slot: "d3", level: 0.5}) == %{"ok" => true}
+      assert next(c, 200) == {:error, :timeout}
+    end
+
     test "a named slot has one strip, whoever names it, and the network can't make many", %{
       port: port
     } do
